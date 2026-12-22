@@ -18,6 +18,8 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
 app = QApplication([])
+from ui.fonts import load_app_fonts
+load_app_fonts(app)         # los textos se miden con la letra real del programa
 from services import storage_service, update_service, youtube_gate, youtube_service, ytdlp_loader
 youtube_gate.GAP_S = youtube_gate.SLOW_GAP_S = 0.0        # aquí no se habla con YouTube (el ritmo se prueba en prueba_ritmo_youtube)
 from services.ffmpeg_service import FFmpegService
@@ -309,6 +311,34 @@ loose = next(e["worker"] for e in w.downloads.entries.values() if e["info"]["id"
 loose.finished_signal.emit({"success": False, "error": BOT})
 check("suelta frenada: pasa a la cola y no queda como fallida", [i["id"] for i in w.batch_queue] == ["suelta2"]
       and not any(e["info"]["id"] == "suelta2" for e in w.downloads.entries.values()))
+youtube_gate._state.update(until=0.0, strikes=0)
+w.cancel_batch_queue()
+w.downloads.clear_finished()
+w.show_downloads_panel()                # el panel ya está abierto cuando llega el bloqueo
+pump(0.3)
+panel = w.downloads_panel
+w.quick_download(dict(item, id="suelta3", title="Suelta 3", url="ytsearch1:s3"))
+pump(0.2)
+low = panel.height()
+next(e["worker"] for e in w.downloads.entries.values() if e["info"]["id"] == "suelta3").finished_signal.emit(
+    {"success": False, "error": BOT})
+pump(0.4)
+
+
+def fits(p):
+    shown = [b for b in (p.btn_clear, p.btn_retry, p.queue_toggle, p.queue_cancel, p.pending_now, p.pending_cancel) if b.isVisible()]
+    return (all(b.width() >= b.sizeHint().width() for b in shown) and p.height() >= p.layout().totalHeightForWidth(p.width())
+            and p.queue_lbl.height() >= p.queue_lbl.heightForWidth(p.queue_lbl.width()))
+
+
+check("panel abierto: la canción frenada sale en la cola y no deja una fila muerta", not panel._rows and "Suelta 3" in panel.queue_lbl.text())
+check("panel abierto: crece y no corta textos ni botones", panel.height() > low and panel.queue_toggle.isVisible() and fits(panel))
+bad = FakeWorker(dict(item, id="mala"))
+w.downloads.track(bad, bad.item_info)
+bad.finished_signal.emit({"success": False, "error": "ERROR: Video unavailable"})
+pump(0.4)
+check("panel abierto: con una fallida además de la cola, tampoco se corta", panel.btn_retry.isVisible() and fits(panel))
+panel.reject()
 w.cancel_batch_queue()
 check("cancelar la cola también borra lo guardado", pending_downloads.count() == 0 and not w.batch_blocked)
 youtube_gate._state.update(until=0.0, strikes=0)

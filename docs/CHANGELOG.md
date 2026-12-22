@@ -3,6 +3,10 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.30.2
+- **Panel de descargas**: los textos y botones ya no se cortan, y el panel crece cuando aparece algo nuevo con él abierto.
+- Una canción frenada por YouTube sale solo en la cola, con su nombre; antes dejaba además una fila roja cuyo «Reintentar» no hacía nada.
+
 ## 1.30.1
 **Descargas que cuidan la conexión con YouTube**
 - **Descargas**:

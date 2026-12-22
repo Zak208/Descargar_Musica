@@ -186,7 +186,7 @@ class DownloadsMixin:
         """YouTube frena la conexión: la canción vuelve a la cola y todo queda en pausa hasta que se pueda probar otra vez."""
         youtube_gate.note_block()
         self.batch_queue.insert(0, worker.item_info)
-        self.downloads.entries.pop(id(worker), None)        # sigue en la cola: no es una descarga fallida
+        self.downloads.remove(id(worker))                   # sigue en la cola: no es una descarga fallida
         if self.batch_paused and not self.batch_blocked:    # la pausó el usuario: se respeta, no se reanuda sola
             self.queue_download(self.batch_queue)
             self._refresh_queue_controls()
@@ -281,8 +281,11 @@ class DownloadsMixin:
 
     def _refresh_queue_controls(self):
         if hasattr(self, "downloads_panel"):
-            self.downloads_panel.refresh_queue()
-            self.downloads_panel.refresh_pending()
+            if self.downloads_panel.isVisible():
+                self.downloads_panel.refresh()
+            else:
+                self.downloads_panel.refresh_queue()
+                self.downloads_panel.refresh_pending()
         self.on_downloads_changed()
 
     # ------------------------------------------------ canciones sueltas
@@ -331,7 +334,7 @@ class DownloadsMixin:
     def _quick_download_done(self, result: dict, worker, info: dict, callback=None):
         _ACTIVE_THREADS.discard(worker)
         if not result.get("success") and is_youtube_block(result.get("error")):
-            self.downloads.entries.pop(id(worker), None)
+            self.downloads.remove(id(worker))
             self.hold_blocked_song(info)
             if callback is not None:
                 callback({"success": False, "queued": True})

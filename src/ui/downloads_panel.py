@@ -14,6 +14,7 @@ from ui.overlay import InlineDialog
 from ui.widgets import ElidedLabel
 
 ACTIVE_STATES = ("active", "converting")
+SMALL_BTN = "font-size: 12px; padding: 5px 12px; border-radius: 13px;"      # el botón normal no cabe en este panel
 
 
 class DownloadsTracker(QObject):
@@ -84,6 +85,11 @@ class DownloadsTracker(QObject):
         if worker is not None and entry["state"] in ACTIVE_STATES:
             entry["cancelled"] = True
             worker.cancel()
+
+    def remove(self, key):
+        """Quita la fila (por ejemplo, porque la canción ha vuelto a la cola)."""
+        if self.entries.pop(key, None) is not None:
+            self._notify(immediate=True)
 
     def failed(self) -> list:
         return [(k, e) for k, e in self.entries.items() if e["state"] == "error"]
@@ -189,12 +195,14 @@ class DownloadsPanel(InlineDialog):
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(10)
 
-        head = QHBoxLayout()
         title = QLabel("Descargas")
         title.setObjectName("SectionTitle")
         title.setStyleSheet("font-size: 18px;")
-        head.addWidget(title)
-        head.addStretch()
+        root.addWidget(title)
+        self.tools = QWidget()                  # en su propia fila: junto al título no caben los dos botones
+        head = QHBoxLayout(self.tools)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(8)
         self.btn_clear = QPushButton("Limpiar terminadas")
         self.btn_clear.setCursor(Qt.PointingHandCursor)
         self.btn_clear.clicked.connect(self.tracker.clear_finished)
@@ -204,48 +212,59 @@ class DownloadsPanel(InlineDialog):
         self.btn_retry.clicked.connect(self._retry_failed)
         self.btn_retry.setVisible(False)
         head.addWidget(self.btn_retry)
-        root.addLayout(head)
+        head.addStretch()
+        root.addWidget(self.tools)
 
         # Cola de descargas (se pueden pausar y cancelar)
         self.queue_box = QFrame()
         self.queue_box.setObjectName("OfflineBanner")
-        ql = QHBoxLayout(self.queue_box)
-        ql.setContentsMargins(12, 8, 8, 8)
+        ql = QVBoxLayout(self.queue_box)        # el texto arriba y los botones debajo: así se lee entero
+        ql.setContentsMargins(12, 10, 12, 10)
         ql.setSpacing(8)
         self.queue_lbl = QLabel("")
         self.queue_lbl.setWordWrap(True)
         self.queue_lbl.setStyleSheet("background: transparent; font-size: 12px; font-weight: 600;")
-        ql.addWidget(self.queue_lbl, stretch=1)
+        ql.addWidget(self.queue_lbl)
+        q_btns = QHBoxLayout()
+        q_btns.setSpacing(8)
+        ql.addLayout(q_btns)
         self.queue_toggle = QPushButton("Pausar")
         self.queue_toggle.setCursor(Qt.PointingHandCursor)
         self.queue_toggle.clicked.connect(self._queue_toggle)
-        ql.addWidget(self.queue_toggle)
+        q_btns.addWidget(self.queue_toggle)
         self.queue_cancel = QPushButton("Cancelar cola")
         self.queue_cancel.setCursor(Qt.PointingHandCursor)
         self.queue_cancel.clicked.connect(lambda: self.window_ref.cancel_batch_queue())
-        ql.addWidget(self.queue_cancel)
+        q_btns.addWidget(self.queue_cancel)
+        q_btns.addStretch()
         root.addWidget(self.queue_box)
         self.queue_box.setVisible(False)
 
         # Pendientes (descargas que esperan a que vuelva internet)
         self.pending_box = QFrame()
         self.pending_box.setObjectName("OfflineBanner")
-        pl = QHBoxLayout(self.pending_box)
-        pl.setContentsMargins(12, 8, 8, 8)
+        pl = QVBoxLayout(self.pending_box)
+        pl.setContentsMargins(12, 10, 12, 10)
         pl.setSpacing(8)
         self.pending_lbl = QLabel("")
         self.pending_lbl.setWordWrap(True)
         self.pending_lbl.setStyleSheet("background: transparent; font-size: 12px; font-weight: 600;")
-        pl.addWidget(self.pending_lbl, stretch=1)
+        pl.addWidget(self.pending_lbl)
+        p_btns = QHBoxLayout()
+        p_btns.setSpacing(8)
+        pl.addLayout(p_btns)
         self.pending_now = QPushButton("Descargar ahora")
         self.pending_now.setCursor(Qt.PointingHandCursor)
         self.pending_now.clicked.connect(self._pending_now)
-        pl.addWidget(self.pending_now)
+        p_btns.addWidget(self.pending_now)
         self.pending_cancel = QPushButton("Cancelar")
         self.pending_cancel.setCursor(Qt.PointingHandCursor)
         self.pending_cancel.clicked.connect(self._pending_cancel)
-        pl.addWidget(self.pending_cancel)
+        p_btns.addWidget(self.pending_cancel)
+        p_btns.addStretch()
         root.addWidget(self.pending_box)
+        for btn in (self.btn_clear, self.btn_retry, self.queue_toggle, self.queue_cancel, self.pending_now, self.pending_cancel):
+            btn.setStyleSheet(SMALL_BTN)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -278,8 +297,13 @@ class DownloadsPanel(InlineDialog):
         show = n > 0 or (w.batch_paused and bool(w._batch_workers))
         self.queue_box.setVisible(show)
         if show:
-            self.queue_lbl.setText((f"{n} {'canciones' if n != 1 else 'canción'} en cola" if n else "Terminando las últimas")
-                                   + (f" · en pausa por YouTube, se prueba sola a las {youtube_gate.resume_time()}" if w.batch_blocked else " · en pausa" if w.batch_paused else ""))
+            names = ", ".join(f"«{i.get('title', 'canción')}»" for i in w.batch_queue) if n <= 2 else f"{n} canciones"
+            text = f"{names} en cola" if n else "Terminando las últimas"
+            if w.batch_blocked:
+                text += f" · en pausa por YouTube. No tienes que hacer nada: se prueba sola a las {youtube_gate.resume_time()}."
+            elif w.batch_paused:
+                text += " · en pausa"
+            self.queue_lbl.setText(text)
             self.queue_toggle.setText("Probar ya" if w.batch_blocked else "Reanudar" if w.batch_paused else "Pausar")
 
     def _queue_toggle(self):
@@ -344,10 +368,25 @@ class DownloadsPanel(InlineDialog):
             row.update_from(entry)
         self.refresh_pending()
         self.refresh_queue()
-        self.empty.setVisible(not entries)
+        self.empty.setVisible(not entries and self.queue_box.isHidden() and self.pending_box.isHidden())
+        self.scroll.setVisible(bool(entries) or not self.empty.isHidden())
         self.btn_clear.setVisible(any(e["state"] not in ACTIVE_STATES for e in entries.values()))
         self.btn_retry.setVisible(any(e["state"] == "error" and not e.get("cancelled") for e in entries.values()))
-        self.scroll.setFixedHeight(max(70, min(380, self.body.sizeHint().height() + 6)))
+        self.tools.setVisible(not self.btn_clear.isHidden() or not self.btn_retry.isHidden())
+        self.body_layout.activate()
+        width = self.width() - 36 - 4           # los avisos largos ocupan varias líneas: se mide con el ancho real
+        need = max(self.body.sizeHint().height(), self.body_layout.heightForWidth(width) if self.body_layout.hasHeightForWidth() else 0)
+        self.scroll.setFixedHeight(max(70, min(380, need + 6)))
+        self._fit()
+
+    def _fit(self):
+        """Ajusta el alto del panel a lo que contiene: si no, lo que aparece con el panel abierto quedaba cortado."""
+        lay = self.layout()
+        lay.activate()
+        height = lay.totalHeightForWidth(self.width()) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+        self.setFixedHeight(height)
+        if self.isVisible():
+            self._host._place(self)
 
     def toggle(self):
         if self.isVisible():

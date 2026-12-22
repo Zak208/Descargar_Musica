@@ -451,7 +451,7 @@ class SongResultCard(QFrame, HoverFader):
                 self.parent_window.notify(f"«{self.item_info.get('title', 'Canción')}» descargada")
             elif is_youtube_block(result.get('error')) and hasattr(self.parent_window, "hold_blocked_song"):
                 if hasattr(self.parent_window, "downloads"):
-                    self.parent_window.downloads.entries.pop(id(self.worker), None)
+                    self.parent_window.downloads.remove(id(self.worker))
                 self.parent_window.hold_blocked_song(self.item_info)
                 self.progress_bar.setVisible(False)
                 self.download_btn.setText(" En espera")
