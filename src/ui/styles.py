@@ -662,6 +662,14 @@ QPushButton#IconBtn:hover {
     color: #B3B3B3;
 }
 
+/* BOTONES DESACTIVADOS: apagados, para que no parezcan pulsables */
+QPushButton#GiantActionBtn:disabled, QPushButton#DownloadBtn:disabled,
+QPushButton#BatchDownloadBtn:disabled {
+    background-color: #1E1E1E;
+    color: #6E6E6E;
+    border: 1px solid #2A2A2A;
+}
+
 /* VENTANA DE AJUSTES */
 #SettingsGroup {
     background-color: #181818;
@@ -669,13 +677,102 @@ QPushButton#IconBtn:hover {
     border: 1px solid #282828;
 }
 #SettingsLabel {
-    font-size: 13px;
+    font-size: 15px;
     font-weight: bold;
     color: #FFFFFF;
 }
 #SettingsHint {
-    font-size: 11px;
+    font-size: 13px;
     color: #B3B3B3;
+}
+
+/* VENTANA DE AJUSTES: menú a la izquierda y letra más grande que en el resto de cuadros */
+QFrame#SettingsNav {
+    background-color: #121212;
+    border: none;
+    border-top-left-radius: 18px;
+    border-bottom-left-radius: 18px;
+}
+QPushButton#SettingsNavBtn {
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    padding: 11px 12px;
+    text-align: left;
+    font-size: 14px;
+    font-weight: 600;
+    color: #B3B3B3;
+}
+QPushButton#SettingsNavBtn:hover {
+    background-color: #1E1E1E;
+    color: #FFFFFF;
+}
+QPushButton#SettingsNavBtn:checked {
+    background-color: #2A2A2A;
+    color: #FFFFFF;
+}
+QWidget#SettingsBody {
+    background: transparent;
+}
+#SettingsBody QFrame#SettingsGroup {
+    background-color: #202020;
+    border: none;
+    border-radius: 14px;
+}
+#SettingsBody QLabel {
+    background: transparent;
+}
+#SettingsBody QLabel#SettingsLabel {
+    font-size: 16px;
+}
+#SettingsBody QLabel#SettingsBig {
+    font-size: 18px;
+    font-weight: bold;
+    color: #FFFFFF;
+}
+#SettingsBody QLabel#SettingsName, #SettingsBody QCheckBox {
+    font-size: 14px;
+    font-weight: 500;
+    color: #FFFFFF;
+}
+#SettingsBody QLabel#SettingsHint {
+    font-size: 13px;
+}
+#SettingsBody QLabel#SettingsResult {
+    font-size: 14px;
+    font-weight: 600;
+    color: #FFFFFF;
+    background-color: #2A2A2A;
+    border-radius: 10px;
+    padding: 10px 14px;
+}
+#SettingsBody QLabel#SettingsWarn {
+    font-size: 13px;
+    color: #F0B429;
+}
+#SettingsBody QComboBox {
+    font-size: 14px;
+    padding: 8px 14px;
+    background-color: #2A2A2A;
+    border: 1px solid #333333;
+}
+#SettingsBody QPushButton#SidebarSecondaryBtn {
+    background-color: #2A2A2A;
+    border: 1px solid #333333;
+    border-radius: 10px;
+    padding: 8px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #FFFFFF;
+    text-align: center;
+}
+#SettingsBody QPushButton#SidebarSecondaryBtn:hover {
+    border: 1px solid #555555;
+}
+#SettingsBody QPushButton#SidebarSecondaryBtn[primary="true"] {
+    background-color: #1ED760;
+    border: none;
+    color: #000000;
 }
 
 #SongTitle {
@@ -742,6 +839,28 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     background: none;
 }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+    background: none;
+}
+
+QScrollBar:horizontal {
+    background-color: transparent;
+    height: 10px;
+    margin: 0px;
+}
+QScrollBar::handle:horizontal {
+    background-color: #444444;
+    border-radius: 5px;
+    min-width: 30px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal:hover {
+    background-color: #777777;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0px;
+    background: none;
+}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
     background: none;
 }
 

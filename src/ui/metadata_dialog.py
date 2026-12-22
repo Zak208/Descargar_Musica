@@ -27,7 +27,7 @@ class MetadataDialog(InlineDialog):
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(16)
 
-        header = QLabel("Editar Información del Audio")
+        header = QLabel("Editar la información de la canción")
         header.setObjectName("DialogHeader")
         layout.addWidget(header)
 
@@ -88,7 +88,7 @@ class MetadataDialog(InlineDialog):
         self.btn_cancel.clicked.connect(self.reject)
         btn_box.addWidget(self.btn_cancel)
 
-        self.btn_save = QPushButton("Guardar Cambios")
+        self.btn_save = QPushButton("Guardar")
         self.btn_save.setStyleSheet("background-color: #1ED760; color: #000000; font-weight: bold;")
         self.btn_save.setCursor(Qt.PointingHandCursor)
         self.btn_save.clicked.connect(self.save_metadata)

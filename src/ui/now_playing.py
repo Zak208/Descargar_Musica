@@ -165,7 +165,7 @@ class LyricsBox(QFrame):
         self.body.setAlignment(Qt.AlignTop)
         self.scroll.setWidget(inner)
         lay.addWidget(self.scroll)
-        self.follower = LyricsFollower(self.scroll)
+        self.follower = LyricsFollower(self.scroll, (head, 1))
         self._show_idle_buttons(False)
 
     def set_color(self, color):

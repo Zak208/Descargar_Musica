@@ -2,6 +2,7 @@
 from PySide6.QtCore import Qt, Signal, QSize, QTimer
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
+    QSizePolicy,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, QScrollArea,
     QLineEdit, QListWidget, QListWidgetItem, QMenu
 )
@@ -39,6 +40,8 @@ SORT_OPTIONS = {
 }
 ROW_BATCH = 40           # filas que se crean de golpe; el resto se crea al desplazarse (ahorra memoria y CPU)
 COLUMNS_MIN_WIDTH = 900  # por debajo de este ancho se ocultan las columnas de álbum y fecha
+ONE_ROW_WIDTH = 960         # desde aquí caben todos los botones de la lista en una fila
+ICONS_WIDTH = 680           # por debajo, los secundarios se quedan en su icono
 
 
 def _sort_value(key: str, item: dict):
@@ -337,6 +340,7 @@ class ListPage(QWidget):
         self._cover_sig = None
         self._materialized = ROW_BATCH
         self._columns_shown = True
+        self._title_px = 34
         self._date_timer = QTimer(self)
         self._date_timer.setInterval(60_000)
         self._date_timer.timeout.connect(self._refresh_dates)
@@ -350,7 +354,7 @@ class ListPage(QWidget):
 
         nav = QHBoxLayout()
         self.btn_back = QPushButton(" Volver")
-        self.btn_back.setIcon(icon("prev.svg"))
+        self.btn_back.setIcon(icon("chevron_left.svg"))
         self.btn_back.setIconSize(QSize(14, 14))
         self.btn_back.setCursor(Qt.PointingHandCursor)
         self.btn_back.clicked.connect(self.back_clicked.emit)
@@ -378,20 +382,23 @@ class ListPage(QWidget):
         self.tile.clicked.connect(self._tile_clicked)
         h.addWidget(self.tile)
         info = QVBoxLayout()
-        info.setAlignment(Qt.AlignVCenter)
         info.setSpacing(6)
+        info.addStretch()                # centrado con huecos: con alineación, un título de dos líneas se recortaba
         self.badge = QLabel("LISTA")
         self.badge.setObjectName("SectionSubtitle")
         self.badge.setStyleSheet("font-size: 11px; font-weight: bold; letter-spacing: 1px; background: transparent;")
         self.title_lbl = QLabel("Lista")
         self.title_lbl.setStyleSheet("font-size: 34px; font-weight: bold; background: transparent;")
+        self.title_lbl.setMinimumWidth(1)            # un título muy largo pide más ancho del que hay: que parta en líneas
         self.title_lbl.setWordWrap(True)
         self.meta_lbl = QLabel("")
         self.meta_lbl.setObjectName("SectionSubtitle")
         self.meta_lbl.setStyleSheet("background: transparent;")
+        self.meta_lbl.setWordWrap(True)
         info.addWidget(self.badge)
         info.addWidget(self.title_lbl)
         info.addWidget(self.meta_lbl)
+        info.addStretch()
         h.addLayout(info, stretch=1)
         self.content_layout.addWidget(self.header)
 
@@ -448,12 +455,17 @@ class ListPage(QWidget):
         actions.addWidget(self.btn_more)
         actions.addStretch()
 
+        self.tools_box = QWidget()                 # buscar y ordenar: bajan a otra fila cuando no caben
+        self.tools_box.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        tools = QHBoxLayout(self.tools_box)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(12)
         self.search = QLineEdit()
         self.search.setObjectName("SidebarFilterInput")
         self.search.setPlaceholderText("Buscar en esta lista...")
         self.search.setFixedWidth(200)
         self.search.textChanged.connect(self._on_search)
-        actions.addWidget(self.search)
+        tools.addWidget(self.search)
 
         self.btn_sort = QPushButton(" Orden")
         self.btn_sort.setObjectName("SortBtn")
@@ -462,8 +474,13 @@ class ListPage(QWidget):
         self.btn_sort.setToolTip("Ordenar la lista")
         self.btn_sort.setCursor(Qt.PointingHandCursor)
         self.btn_sort.clicked.connect(self._show_sort_menu)
-        actions.addWidget(self.btn_sort)
+        tools.addWidget(self.btn_sort)
+        actions.addWidget(self.tools_box)
+        self.actions_row = actions
         self.content_layout.addLayout(actions)
+        self.tools_row = QHBoxLayout()
+        self.tools_row.addStretch()
+        self.content_layout.addLayout(self.tools_row)
 
         # Pestañas (solo en "Canciones que te gustan"): la píldora se desliza de una a otra
         self.tabs_box = TabStrip((("all", "Todas"), ("downloaded", "Descargadas"), ("pending", "Sin descargar")))
@@ -714,12 +731,32 @@ class ListPage(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._fit_actions()
         wide = self.width() >= COLUMNS_MIN_WIDTH
         if wide != self._columns_shown:
             self._columns_shown = wide
             self.columns.set_columns_visible(wide)
             for card in self._cards.values():
                 card.set_columns_visible(wide)
+
+    def _fit_actions(self):
+        """Con poco ancho (panel derecho abierto, ventana pequeña) nada se sale: buscar y ordenar bajan a otra fila, los botones
+        secundarios se quedan en su icono y el título se hace más pequeño."""
+        width = self.width()
+        target = self.actions_row if width >= ONE_ROW_WIDTH else self.tools_row
+        if target.indexOf(self.tools_box) < 0:
+            (self.tools_row if target is self.actions_row else self.actions_row).removeWidget(self.tools_box)
+            target.addWidget(self.tools_box)
+        icons = width < ICONS_WIDTH
+        for btn, text in ((self.btn_add, " Añadir canciones"), (self.btn_save, " Guardar como lista")):
+            btn.setText("" if icons else text)
+            btn.setMinimumHeight(42)                   # sin texto se quedaba más bajo y perdía las esquinas redondas
+            btn.setToolTip(text.strip() if icons else "")
+            btn.setAccessibleName(text.strip())
+        size = 34 if width >= ONE_ROW_WIDTH else 26
+        if self._title_px != size:
+            self._title_px = size
+            self.title_lbl.setStyleSheet(f"font-size: {size}px; font-weight: bold; background: transparent;")
 
     def _reconcile(self):
         """Hace coincidir las filas mostradas con las que deben verse, tocando lo mínimo."""

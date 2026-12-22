@@ -339,6 +339,19 @@ bad.finished_signal.emit({"success": False, "error": "ERROR: Video unavailable"}
 pump(0.4)
 check("panel abierto: con una fallida además de la cola, tampoco se corta", panel.btn_retry.isVisible() and fits(panel))
 panel.reject()
+
+# un aviso largo en un resultado de la búsqueda no puede echar los botones fuera de la pantalla
+from ui.song_card import SongResultCard
+card = SongResultCard(dict(item, id="tarjeta", duration_str="3:00"), w)
+before = card.minimumSizeHint().width()
+card.status_detail_label.setVisible(True)
+card.status_detail_label.setText(friendly_error(BOT) + " " + "texto muy largo " * 20)
+check("búsqueda: un aviso largo no ensancha la fila", card.minimumSizeHint().width() == before)
+card.worker = FakeWorker(card.item_info)
+card.download_finished({"success": False, "error": BOT})
+check("búsqueda: la canción frenada dice que está en cola", "En cola" in card.status_detail_label.text()
+      and "tarjeta" in [i["id"] for i in w.batch_queue] and not w.btn_download_batch.isVisible())
+card.deleteLater()
 w.cancel_batch_queue()
 check("cancelar la cola también borra lo guardado", pending_downloads.count() == 0 and not w.batch_blocked)
 youtube_gate._state.update(until=0.0, strikes=0)

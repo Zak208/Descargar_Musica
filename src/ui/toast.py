@@ -101,7 +101,9 @@ class Toast(QFrame):
     def _fit(self, parent, action):
         width = min(600, max(260, parent.width() - 80))
         self.setFixedWidth(width)
-        self.label.setFixedWidth(width - 28 - (30 if self.icon_lbl.isVisible() else 0) - (110 if action else 0) - 10)
+        button = self.action_btn.sizeHint().width() + 10 if action else 0
+        self.label.setFixedWidth(width - 28 - (0 if self.icon_lbl.isHidden() else 30) - button - 10)
+        self.label.setFixedHeight(self.label.heightForWidth(self.label.width()))        # dos líneas enteras si hacen falta
         self.layout().activate()
         self.setFixedHeight(max(46, self.layout().sizeHint().height()))
 

@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QWidget, QFrame
 )
 
+from config import load_settings
 from services import pending_downloads, youtube_gate
 from ui.animations import flash
 from ui.downloadfx import SmoothProgress, StepDots, step_for
@@ -232,10 +233,16 @@ class DownloadsPanel(InlineDialog):
         self.queue_toggle.setCursor(Qt.PointingHandCursor)
         self.queue_toggle.clicked.connect(self._queue_toggle)
         q_btns.addWidget(self.queue_toggle)
-        self.queue_cancel = QPushButton("Cancelar cola")
+        self.queue_cancel = QPushButton("Cancelar")
         self.queue_cancel.setCursor(Qt.PointingHandCursor)
         self.queue_cancel.clicked.connect(lambda: self.window_ref.cancel_batch_queue())
         q_btns.addWidget(self.queue_cancel)
+        self.queue_account = QPushButton("Usar cuenta")
+        self.queue_account.setToolTip("Descargar con tu cuenta de YouTube")
+        self.queue_account.setCursor(Qt.PointingHandCursor)
+        self.queue_account.clicked.connect(self._open_account)
+        self.queue_account.setVisible(False)
+        q_btns.addWidget(self.queue_account)
         q_btns.addStretch()
         root.addWidget(self.queue_box)
         self.queue_box.setVisible(False)
@@ -263,7 +270,8 @@ class DownloadsPanel(InlineDialog):
         p_btns.addWidget(self.pending_cancel)
         p_btns.addStretch()
         root.addWidget(self.pending_box)
-        for btn in (self.btn_clear, self.btn_retry, self.queue_toggle, self.queue_cancel, self.pending_now, self.pending_cancel):
+        for btn in (self.btn_clear, self.btn_retry, self.queue_toggle, self.queue_cancel, self.queue_account,
+                    self.pending_now, self.pending_cancel):
             btn.setStyleSheet(SMALL_BTN)
 
         self.scroll = QScrollArea()
@@ -304,7 +312,12 @@ class DownloadsPanel(InlineDialog):
             elif w.batch_paused:
                 text += " · en pausa"
             self.queue_lbl.setText(text)
+            self.queue_account.setVisible(w.batch_blocked and not load_settings().get("cookies_browser"))
             self.queue_toggle.setText("Probar ya" if w.batch_blocked else "Reanudar" if w.batch_paused else "Pausar")
+
+    def _open_account(self):
+        self.reject()
+        self.window_ref.open_settings("youtube")
 
     def _queue_toggle(self):
         if self.window_ref.batch_paused:

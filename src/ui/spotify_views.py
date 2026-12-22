@@ -1,7 +1,8 @@
+from ui.widgets import ElidedLabel
 from ui.imageloader import ImageLoaderThread
 from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve
 from PySide6.QtWidgets import (
-    QVBoxLayout, QLabel,
+    QVBoxLayout,
     QFrame, QScrollArea
 )
 
@@ -54,7 +55,7 @@ class AlbumCard(QFrame):
         super().__init__(parent)
         self.album_info = album_info
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(155, 220)
+        self.setFixedSize(155, 206)
         self.setObjectName("AlbumCard")
         self.setStyleSheet("""
             QFrame#AlbumCard {
@@ -69,22 +70,22 @@ class AlbumCard(QFrame):
         """)
 
         layout = QVBoxLayout(self)
-        layout.setAlignment(Qt.AlignCenter)
-        layout.setContentsMargins(8, 10, 8, 10)
+        layout.setAlignment(Qt.AlignTop)
+        layout.setContentsMargins(9, 9, 9, 9)
         layout.setSpacing(6)
 
         # Carátula Cuadrada
         from ui.controls import CoverLabel
         self.cover_label = CoverLabel(radius=8, placeholder="#202020")
-        self.cover_label.setFixedSize(120, 120)
+        self.cover_label.setFixedSize(135, 135)
         self.cover_label.setStyleSheet("background-color: #202020; border-radius: 8px;")
         layout.addWidget(self.cover_label)
 
         # Nombre Álbum
-        name_label = QLabel(album_info.get("name", "Álbum"))
-        name_label.setStyleSheet("color: #FFFFFF; font-size: 12px; font-weight: bold;")
-        name_label.setAlignment(Qt.AlignLeft)
-        name_label.setWordWrap(True)
+        name = album_info.get("name", "Álbum")
+        name_label = ElidedLabel(name)               # en una línea: con dos o tres se montaba encima de la portada
+        name_label.setToolTip(name)
+        name_label.setStyleSheet("color: #FFFFFF; font-size: 13px; font-weight: bold;")
         layout.addWidget(name_label)
 
         year = album_info.get('year', '')
@@ -92,15 +93,13 @@ class AlbumCard(QFrame):
         is_sgl = album_info.get('type') == 'single' or t_cnt <= 2
         type_str = "Sencillo" if is_sgl else (f"{t_cnt} canciones" if t_cnt > 0 else "Álbum")
         year_text = f"{year} • {type_str}" if year else type_str
-        sub_label = QLabel(year_text)
-        sub_label.setStyleSheet("color: #888888; font-size: 11px;")
-        sub_label.setAlignment(Qt.AlignLeft)
-        sub_label.setWordWrap(True)
+        sub_label = ElidedLabel(year_text)
+        sub_label.setStyleSheet("color: #888888; font-size: 12px;")
         layout.addWidget(sub_label)
 
         cover_url = album_info.get("cover")
         if cover_url:
-            self.loader = ImageLoaderThread(cover_url, is_circular=False, size=(120, 120))
+            self.loader = ImageLoaderThread(cover_url, is_circular=False, size=(135, 135))
             self.loader.image_loaded.connect(self.cover_label.setPixmap)
             self.loader.start()
 

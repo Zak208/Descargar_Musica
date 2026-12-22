@@ -8,7 +8,7 @@ ui/party_mixin.py."""
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QListWidget, QAbstractItemView, QFrame, QSizePolicy
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QListWidget, QScrollArea, QAbstractItemView, QFrame, QSizePolicy
 )
 
 from ui.widgets import ElidedLabel
@@ -21,9 +21,9 @@ _STYLE = """
 #PartyPage QLabel {{ color: {WHITE}; background: transparent; }}
 #PartyPage QLabel#PartyCaption {{ color: #BBBBBB; font-size: 15px; font-weight: 800; letter-spacing: 2px; }}
 #PartyPage QLabel#PartyTitle {{ font-size: {title}px; font-weight: 900; }}
-#PartyPage QLabel#PartyArtist {{ font-size: 24px; color: #DDDDDD; }}
-#PartyPage QLabel#PartyNext {{ font-size: 24px; font-weight: 700; }}
-#PartyPage QLabel#PartyEnergy {{ font-size: 24px; font-weight: 800; }}
+#PartyPage QLabel#PartyArtist {{ font-size: {text}px; color: #DDDDDD; }}
+#PartyPage QLabel#PartyNext {{ font-size: {text}px; font-weight: 700; }}
+#PartyPage QLabel#PartyEnergy {{ font-size: {text}px; font-weight: 800; }}
 #PartyPage QLabel#PartyHint {{ color: #BBBBBB; font-size: 14px; }}
 #PartyPage QLabel#PartyWarn {{ color: {YELLOW}; font-size: 14px; }}
 #PartyPage QLabel#PartyUrl {{ font-size: 26px; font-weight: 800; color: {YELLOW}; }}
@@ -32,14 +32,14 @@ _STYLE = """
                               border-radius: 18px; }}
 #PartyPage QLabel#StatusBad {{ background: {YELLOW}; color: {BLACK}; font-size: 18px; font-weight: 900; padding: 6px 14px;
                                border-radius: 18px; }}
-#PartyPage QPushButton {{ font-size: {big}px; font-weight: 900; border-radius: 20px; padding: 18px 12px; min-height: 96px;
+#PartyPage QPushButton {{ font-size: {big}px; font-weight: 900; border-radius: 20px; padding: {pad}px 12px; min-height: {tall}px;
                           background: {GREY}; color: {WHITE}; border: 3px solid {GREY}; }}
 #PartyPage QPushButton:hover {{ border-color: {WHITE}; }}
 #PartyPage QPushButton:pressed {{ background: {WHITE}; color: {BLACK}; }}
 #PartyPage QPushButton:disabled {{ background: #222222; color: #777777; border-color: #222222; }}
 #PartyPage QPushButton#PartyMain {{ background: {YELLOW}; color: {BLACK}; border-color: {YELLOW}; }}
 #PartyPage QPushButton#PartyMain:pressed {{ background: {WHITE}; }}
-#PartyPage QPushButton#PartySmall {{ font-size: 14px; font-weight: 800; min-height: 0; min-width: 0; padding: 6px 12px; border-radius: 14px;
+#PartyPage QPushButton#PartySmall {{ font-size: 14px; font-weight: 800; min-height: 20px; min-width: 0; padding: 6px 12px; border-radius: 14px;
                                      background: {BLACK}; border: 2px solid {GREY}; }}
 #PartyPage QPushButton#PartySmall:checked {{ background: {YELLOW}; color: {BLACK}; border-color: {YELLOW}; }}
 #PartyPage QListWidget {{ background: {BLACK}; color: #DDDDDD; border: 1px solid {GREY}; border-radius: 8px; font-size: 14px; }}
@@ -50,8 +50,13 @@ _STYLE = """
 WIDE_W = 1000                  # desde este ancho de página, letra grande; por debajo, más pequeña (para que nada se corte)
 
 
-def _style(wide: bool) -> str:
-    return _STYLE.format(big=30 if wide else 20, title=44 if wide else 30, YELLOW=YELLOW, GREY=GREY, BLACK=BLACK, WHITE=WHITE)
+LOW_H = 760                    # por debajo de este alto, los botones grandes se achican: antes se montaban unos encima de otros
+
+
+def _style(wide: bool, low: bool = False) -> str:
+    return _STYLE.format(big=30 if wide and not low else 20, title=44 if wide and not low else 30, text=18 if low else 24,
+                         pad=2 if low else 18, tall=58 if low else 96, YELLOW=YELLOW, 
+                         GREY=GREY, BLACK=BLACK, WHITE=WHITE)
 
 
 def _big(text: str, hint: str, main: bool = False) -> QPushButton:
@@ -68,6 +73,7 @@ def _big(text: str, hint: str, main: bool = False) -> QPushButton:
 def _small(text: str, checkable: bool = False) -> QPushButton:
     btn = QPushButton(text)
     btn.setObjectName("PartySmall")
+    btn.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
     btn.setCheckable(checkable)
     btn.setFocusPolicy(Qt.NoFocus)
     btn.setCursor(Qt.PointingHandCursor)
@@ -95,10 +101,23 @@ class PartyPage(QWidget):
         self.setObjectName("PartyPage")
         self.setProperty("noRetheme", True)            # los colores de la fiesta no cambian con el tema de la aplicación
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self._wide = False
+        self._wide = self._low = False
         self.setStyleSheet(_style(self._wide))
         self.setFocusPolicy(Qt.StrongFocus)            # las teclas llegan aquí (y suben a la ventana, que las atiende)
-        main = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()                         # si aun así no cabe (con el QR y los eventos abiertos), se desplaza
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFocusPolicy(Qt.NoFocus)              # las flechas son de la fiesta
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        body = QWidget()
+        body.setObjectName("PartyBody")
+        body.setStyleSheet("#PartyBody { background: transparent; }")
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+        main = QVBoxLayout(body)
         main.setContentsMargins(24, 18, 24, 18)
         main.setSpacing(12)
 
@@ -281,7 +300,7 @@ class PartyPage(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        wide = self.width() >= WIDE_W
-        if wide != self._wide:
-            self._wide = wide
-            self.setStyleSheet(_style(wide))
+        wide, low = self.width() >= WIDE_W, self.height() < LOW_H
+        if (wide, low) != (self._wide, self._low):
+            self._wide, self._low = wide, low
+            self.setStyleSheet(_style(wide, low))

@@ -128,7 +128,7 @@ class _Song:
 
     def __init__(self, info, grid, tail=0.0):
         self.grid = grid
-        self.duration = mix_points.seconds(info, "duration")
+        self.duration = mix_points.seconds(info, "duration") or 0.0         # 0 = aún no se sabe (canción sin analizar)
         self.full = mix_points.seconds(info, "full") or self.duration      # la duración de verdad, si `duration` va recortada
         self.intro = mix_points.seconds(info, "intro") or 0.0
         self.outro = mix_points.seconds(info, "outro") or 0.0

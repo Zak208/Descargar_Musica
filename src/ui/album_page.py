@@ -39,7 +39,7 @@ class AlbumDetailsPage(QWidget):
 
         nav = QHBoxLayout()
         self.btn_back = QPushButton(" Volver")
-        self.btn_back.setIcon(icon("prev.svg"))
+        self.btn_back.setIcon(icon("chevron_left.svg"))
         self.btn_back.setIconSize(QSize(14, 14))
         self.btn_back.setCursor(Qt.PointingHandCursor)
         self.btn_back.clicked.connect(self.back_clicked.emit)
@@ -68,20 +68,24 @@ class AlbumDetailsPage(QWidget):
         h.addWidget(self.cover_lbl)
 
         info = QVBoxLayout()
-        info.setAlignment(Qt.AlignVCenter)
         info.setSpacing(6)
+        info.addStretch()                # centrado con huecos: con alineación, un título de dos líneas se recortaba
         badge = QLabel("ÁLBUM")
         badge.setObjectName("SectionSubtitle")
         badge.setStyleSheet("font-size: 11px; font-weight: bold; letter-spacing: 1px; background: transparent;")
         self.title_lbl = QLabel("Álbum")
         self.title_lbl.setStyleSheet("font-size: 36px; font-weight: bold; background: transparent;")
+        self.title_lbl.setMinimumWidth(1)            # un título muy largo pide más ancho del que hay: que parta en líneas
         self.title_lbl.setWordWrap(True)
+        self._narrow = False
         self.meta_lbl = QLabel("")
         self.meta_lbl.setObjectName("SectionSubtitle")
         self.meta_lbl.setStyleSheet("background: transparent;")
+        self.meta_lbl.setWordWrap(True)
         info.addWidget(badge)
         info.addWidget(self.title_lbl)
         info.addWidget(self.meta_lbl)
+        info.addStretch()
         h.addLayout(info, stretch=1)
         self.content_layout.addWidget(self.header_frame)
 
@@ -127,6 +131,18 @@ class AlbumDetailsPage(QWidget):
         scroll.setWidget(content)
         main.addWidget(scroll, stretch=1)
         BackToTop(scroll, self)
+
+    def resizeEvent(self, event):
+        """Con poco ancho, el título y la portada encogen y el segundo botón se queda en su icono: antes se salían por la derecha."""
+        super().resizeEvent(event)
+        narrow = self.width() < 720
+        if narrow == self._narrow:
+            return
+        self._narrow = narrow
+        self.title_lbl.setStyleSheet(f"font-size: {26 if narrow else 36}px; font-weight: bold; background: transparent;")
+        self.btn_save_list.setText("" if narrow else " Descargar y crear lista")
+        self.btn_save_list.setMinimumHeight(42)
+        self.btn_save_list.setAccessibleName("Descargar y crear lista")
 
     def start_loading(self):
         self.album_data = {}

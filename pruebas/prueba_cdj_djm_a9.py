@@ -78,8 +78,8 @@ def test_cdj_and_djm_a9():
 
     # Environment Bar
     env = DjEnvironmentBar()
-    assert env.layout().count() == 9  # 9 piezas de equipamiento
-    print("[OK] DjEnvironmentBar visualiza los 9 modulos de cabina y estudio.")
+    assert set(env.buttons) == {"headphones", "pa_system", "subwoofer", "talkover", "usbs", "rear_panel"}     # solo los que hacen algo
+    print("[OK] DjEnvironmentBar enseña solo los atajos que hacen algo.")
 
     # Quick Reference Guide (12 priority controls)
     guide = DjQuickReferenceGuide()

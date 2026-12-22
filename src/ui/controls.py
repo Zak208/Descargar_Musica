@@ -470,17 +470,44 @@ class GlowCover(QWidget):
         self.cover.setFixedSize(size, size)
         self.cover.move(self.PAD, self.PAD - 4)
         self.setFixedSize(size + 2 * self.PAD, size + self.PAD * 2 - 2)
-        self._glow = None
+        self._glow = None            # la luz ya difuminada
+        self._source = None          # la portada en pequeño, de la que sale
 
     def set_cover_size(self, size: int):
         """La portada cambia de tamaño (el panel se ensanchó o se encogió)."""
         self.cover.setFixedSize(size, size)
         self.setFixedSize(size + 2 * self.PAD, size + self.PAD * 2 - 2)
-        self.update()
+        self._render_glow()
 
     def set_glow(self, pix):
         from ui.ambient import blurred
-        self._glow = blurred(pix, 10) if pix is not None and not pix.isNull() else None
+        self._source = blurred(pix, 10) if pix is not None and not pix.isNull() else None
+        self._render_glow()
+
+    def _render_glow(self):
+        """La luz se apaga poco a poco hacia fuera. Sin esto se veía un recuadro alrededor de la portada."""
+        self._glow = None
+        if self._source is not None:
+            steps = self.PAD - 1
+            mask = QPixmap(self.size())
+            mask.fill(Qt.transparent)
+            p = QPainter(mask)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            for i in range(steps):                                  # capas cada vez más pequeñas: suma suave hacia dentro
+                p.setBrush(QColor(0, 0, 0, 6 + 2 * i))
+                rect = QRectF(self.rect()).adjusted(i, i, -i, -i)
+                p.drawRoundedRect(rect, 28 - i, 28 - i)
+            p.end()
+            img = QPixmap(self.size())
+            img.fill(Qt.transparent)
+            p = QPainter(img)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawPixmap(QRectF(self.rect()), self._source, QRectF(self._source.rect()))
+            p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+            p.drawPixmap(0, 0, mask)
+            p.end()
+            self._glow = img
         self.update()
 
     def paintEvent(self, _event):
@@ -488,9 +515,8 @@ class GlowCover(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.setOpacity(0.42)
-        r = QRectF(self.cover.geometry()).adjusted(-10, 2, 10, 20)
-        p.drawPixmap(r, self._glow, QRectF(self._glow.rect()))
+        p.setOpacity(0.6)
+        p.drawPixmap(0, 0, self._glow)
 
 
 class TabStrip(QWidget):

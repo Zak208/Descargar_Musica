@@ -1,6 +1,6 @@
 # Descargador de Música
 
-**Versión actual: 1.30.2** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
+**Versión actual: 1.31.0** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
 
 Aplicación de escritorio para **Windows** que combina un reproductor con aspecto de Spotify y un descargador de música:
 buscas una canción, un artista o un álbum, escuchas un adelanto y la descargas a tu equipo en MP3, M4A, FLAC o WAV,
@@ -110,7 +110,7 @@ informática. **Tu música descargada y tus listas funcionan también sin intern
   **«Liberar espacio»** y un **informe de problemas sin datos personales** (Ayuda).
 - **Actualizaciones**: el motor de descargas (yt-dlp) se actualiza por separado (desde Ayuda o con el mismo botón azul de
   abajo) para que las descargas sigan funcionando cuando YouTube cambia algo.
-- **Modo privado, listas M3U y acceso a YouTube**: en Ajustes puedes impedir que la aplicación busque nada por su cuenta, exportar e importar tus listas en M3U y elegir cómo se presenta ante YouTube (con cookies del navegador opcionales).
+- **Modo privado, listas M3U y acceso a YouTube**: en Ajustes puedes impedir que la aplicación busque nada por su cuenta, exportar e importar tus listas en M3U y conectar tu cuenta de YouTube con la sesión de tu navegador (opcional, sin contraseña).
 - **Karaoke por palabras**: la letra sincronizada rellena cada palabra a su ritmo (sílabas y ritmo de la canción); en
   canciones descargadas, con el reconocedor de voz instalado, se miden una vez los tiempos reales de cada palabra.
 - **La aplicación se actualiza sola desde GitHub**: cuando subes una versión nueva (etiqueta `vX.Y.Z`) y en otro ordenador

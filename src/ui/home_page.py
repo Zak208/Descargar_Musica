@@ -104,9 +104,9 @@ def build_home_page(self):
 
     # Secciones (todas empiezan ocultas)
     self.home_local_mixes_box, self.home_local_mixes_row = _section(
-        self, "Mixes de tu música", 292, "Hechos con lo que tienes descargado: funcionan sin internet")
+        self, "Mixes de tu música", 262, "Hechos con lo que tienes descargado: funcionan sin internet")
     self.home_mixes_box, self.home_mixes_row = _section(
-        self, "Mixes hechos para ti", 292, "Creados a partir de la música que tienes y de lo que sigues")
+        self, "Mixes hechos para ti", 262, "Creados a partir de la música que tienes y de lo que sigues")
     self.home_recents_box, self.home_recents_layout = _section(self, "Añadidas recientemente", 258)
     self.home_top_box, self.home_top_layout = _section(
         self, "Lo más escuchado", 258, "Lo que más has puesto (se calcula en tu equipo, no se envía a nadie)")

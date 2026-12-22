@@ -75,7 +75,7 @@ class NowPlayingFull(QDialog, AmbientBackdrop):
         controls.addWidget(self.btn_prev)
         self.btn_play = PlayPauseButton()
         self.btn_play.setIconSize(QSize(26, 26))
-        self.btn_play.setStyleSheet("QPushButton { background-color: #FFFFFF; border-radius: 32px; border: none; "
+        self.btn_play.setStyleSheet("QPushButton { background-color: #FFFFFF; border-radius: 32px; border: none; padding: 0px; "
                                     "min-width: 64px; min-height: 64px; max-width: 64px; max-height: 64px; }"
                                     "QPushButton:hover { background-color: #E5E5E5; }")
         self.btn_play.setCursor(Qt.PointingHandCursor)

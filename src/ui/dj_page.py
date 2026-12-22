@@ -91,25 +91,25 @@ class DeckScreen(QFrame):
 
         # Badges de modos de hardware CDJ (siempre con parent=self para evitar ventanas flotantes)
         self.badge_mt = QLabel("MT", self)
-        self.badge_mt.setStyleSheet("font-size: 8px; font-weight: 900; color: #22EC6A; background: #12301A; border-radius: 2px; padding: 1px 3px;")
+        self.badge_mt.setStyleSheet("font-size: 10px; font-weight: 900; color: #22EC6A; background: #12301A; border-radius: 2px; padding: 1px 3px;")
         self.badge_mt.setToolTip("Master Tempo / Key Lock activado")
 
         self.badge_quantize = QLabel("QUANT", self)
-        self.badge_quantize.setStyleSheet("font-size: 8px; font-weight: 900; color: #FF4444; background: #331515; border-radius: 2px; padding: 1px 3px;")
+        self.badge_quantize.setStyleSheet("font-size: 10px; font-weight: 900; color: #FF4444; background: #331515; border-radius: 2px; padding: 1px 3px;")
         self.badge_quantize.setToolTip("Quantize activado (snap a compases y beats)")
         self.badge_quantize.setVisible(False)
 
         self.badge_slip = QLabel("SLIP", self)
-        self.badge_slip.setStyleSheet("font-size: 8px; font-weight: 900; color: #FF8822; background: #332010; border-radius: 2px; padding: 1px 3px;")
+        self.badge_slip.setStyleSheet("font-size: 10px; font-weight: 900; color: #FF8822; background: #332010; border-radius: 2px; padding: 1px 3px;")
         self.badge_slip.setToolTip("Slip Mode activado (tiempo continuo de fondo)")
         self.badge_slip.setVisible(False)
 
         self.badge_vinyl = QLabel("VINYL", self)
-        self.badge_vinyl.setStyleSheet(f"font-size: 8px; font-weight: 900; color: {accent_color}; background: #152238; border-radius: 2px; padding: 1px 3px;")
+        self.badge_vinyl.setStyleSheet(f"font-size: 10px; font-weight: 900; color: {accent_color}; background: #152238; border-radius: 2px; padding: 1px 3px;")
         self.badge_vinyl.setToolTip("Vinyl Mode activado (scratch y needle drop)")
 
         self.badge_loop = QLabel("LOOP", self)
-        self.badge_loop.setStyleSheet("font-size: 8px; font-weight: 900; color: #FFDD44; background: #332A10; border-radius: 2px; padding: 1px 3px;")
+        self.badge_loop.setStyleSheet("font-size: 10px; font-weight: 900; color: #FFDD44; background: #332A10; border-radius: 2px; padding: 1px 3px;")
         self.badge_loop.setToolTip("Bucle activo")
         self.badge_loop.setVisible(False)
 
@@ -120,7 +120,7 @@ class DeckScreen(QFrame):
         top_row.addWidget(self.badge_loop)
 
         self.on_air_badge = QLabel("• EN EL AIRE", self)
-        self.on_air_badge.setStyleSheet("font-size: 9px; font-weight: 800; color: #FF3344; background: #331015; border-radius: 3px; padding: 1px 4px;")
+        self.on_air_badge.setStyleSheet("font-size: 10px; font-weight: 800; color: #FF3344; background: #331015; border-radius: 3px; padding: 1px 4px;")
         self.on_air_badge.setVisible(False)
         top_row.addWidget(self.on_air_badge)
         top_row.addStretch()
@@ -464,9 +464,12 @@ class DjPage(QWidget):
         self.source.setStyleSheet("font-size: 11px; color: #A0A0B0;")
         title_box.addWidget(self.source)
         row1.addLayout(title_box, 1)
-        row2 = QHBoxLayout()
+        self._top_modes = QWidget()             # modos y perfiles: bajan a una segunda fila cuando no caben
+        row2 = QHBoxLayout(self._top_modes)
+        row2.setContentsMargins(0, 0, 0, 0)
         row2.setSpacing(6)
-        row1.addLayout(row2)
+        row1.addWidget(self._top_modes)
+        self._top_rows = (top_lay, row1, row1.indexOf(self._top_modes))
 
         self.btn_advanced = QPushButton("Más controles")
         self.btn_advanced.setCursor(Qt.PointingHandCursor)
@@ -475,20 +478,12 @@ class DjPage(QWidget):
         self.btn_advanced.clicked.connect(lambda: self._show_advanced(not self._advanced_on))
         row1.addWidget(self.btn_advanced)
 
-        # Botones de navegación adicionales: Panel Trasero I/O y Guía de 12 Controles
-        btn_rear = QPushButton("Conexiones")
-        btn_rear.setCursor(Qt.PointingHandCursor)
-        btn_rear.setStyleSheet(QUIET_BTN)
-        btn_rear.clicked.connect(self._open_rear_panel)
-        self._top_extra = [btn_rear]
-        row1.addWidget(btn_rear)
-
+        # La guía solo sale con «Más controles» (las conexiones están en los atajos de cabina)
         btn_guide = QPushButton("Guía")
         btn_guide.setCursor(Qt.PointingHandCursor)
         btn_guide.setStyleSheet(QUIET_BTN)
         btn_guide.clicked.connect(self._open_quick_guide)
-        self._top_extra.append(btn_guide)
-        row1.addWidget(btn_guide)
+        self._top_extra = [btn_guide]
 
         # Botón grande empezar a pinchar
         self.btn_start = QPushButton(" Empezar sesión DJ")
@@ -582,10 +577,30 @@ class DjPage(QWidget):
         btn_folder.setToolTip("Elegir la carpeta de música de la sesión")
         btn_folder.clicked.connect(self.folder_requested.emit)
         row2.addWidget(btn_folder)
-        for b in (self.btn_auto_mode, *self._profile_buttons.values(), btn_folder, self.btn_advanced, btn_rear, btn_guide, self.btn_start):
-            b.setMinimumWidth(0)
+        row2.addWidget(btn_guide)
+        for b in (self.btn_auto_mode, *self._profile_buttons.values(), btn_folder, btn_guide, self.btn_advanced, self.btn_start):
             b.setFixedHeight(32)
+        row2.addStretch()
+        self._top_buttons = (self.btn_auto_mode, *self._profile_buttons.values(), btn_folder, btn_guide, self.btn_advanced,
+                             self.btn_start)
         layout.addWidget(top_card)
+
+    def _fit_top_bar(self):
+        """Los botones de arriba nunca se aplastan: si no caben en una fila, los modos pasan a una segunda."""
+        need = 230                                      # el título, la carpeta y los márgenes
+        for b in self._top_buttons:
+            b.ensurePolished()
+            b.setMinimumWidth(b.sizeHint().width())
+            if not b.isHidden():
+                need += b.sizeHint().width() + 10
+        column, row, index = self._top_rows
+        below = need > self.width() - 24
+        if below and row.indexOf(self._top_modes) >= 0:
+            row.removeWidget(self._top_modes)
+            column.addWidget(self._top_modes)
+        elif not below and row.indexOf(self._top_modes) < 0:
+            column.removeWidget(self._top_modes)
+            row.insertWidget(index, self._top_modes)
 
     def _open_rear_panel(self):
         dlg = DjRearPanelDialog(self)
@@ -601,6 +616,8 @@ class DjPage(QWidget):
         for widget in self._advanced:
             widget.setVisible(self._advanced_on)
         self.btn_advanced.setText("Menos controles" if on else "Más controles")
+        self._fit_top_bar()
+        self._fit_mixer()
 
     def _toggle_auto_mode(self):
         self._auto_mode = not self._auto_mode
@@ -700,37 +717,37 @@ class DjPage(QWidget):
 
         usb_btn = QPushButton(f"● USB {1 if is_deck_a else 2}")
         usb_btn.setCursor(Qt.PointingHandCursor)
-        usb_btn.setStyleSheet("QPushButton { min-width: 0px; font-size: 8px; font-weight: 900; color: #00FF66; background: #0E2214; border: 1px solid #00FF66; border-radius: 3px; padding: 2px 4px; }")
+        usb_btn.setStyleSheet("QPushButton { min-width: 0px; font-size: 10px; font-weight: 900; color: #00FF66; background: #0E2214; border: 1px solid #00FF66; border-radius: 3px; padding: 2px 4px; }")
         usb_btn.clicked.connect(lambda _=False, d=deck_code: self._on_usb_clicked(d))
         top_nav.addWidget(usb_btn)
 
         btn_eject = QPushButton("EJECT")
         btn_eject.setCursor(Qt.PointingHandCursor)
-        btn_eject.setStyleSheet("QPushButton { min-width: 0px; background-color: #1F1F2A; color: #999; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
+        btn_eject.setStyleSheet("QPushButton { min-width: 0px; background-color: #1F1F2A; color: #999; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
         btn_eject.clicked.connect(lambda _=False, d=deck_code: self._on_eject_clicked(d))
         top_nav.addWidget(btn_eject)
 
         btn_load = QPushButton("LOAD")
         btn_load.setCursor(Qt.PointingHandCursor)
-        btn_load.setStyleSheet(f"QPushButton {{ min-width: 0px; background-color: #262638; color: {accent}; font-size: 8px; font-weight: 900; border: 1px solid {accent}; border-radius: 3px; padding: 2px 5px; }}")
+        btn_load.setStyleSheet(f"QPushButton {{ min-width: 0px; background-color: #262638; color: {accent}; font-size: 10px; font-weight: 900; border: 1px solid {accent}; border-radius: 3px; padding: 2px 5px; }}")
         btn_load.clicked.connect(lambda _=False, a=is_deck_a: self._on_load_clicked(a))
         top_nav.addWidget(btn_load)
 
         btn_browse = QPushButton("BROWSE")
         btn_browse.setCursor(Qt.PointingHandCursor)
-        btn_browse.setStyleSheet("QPushButton { min-width: 0px; background-color: #1F1F2A; color: #BBB; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
+        btn_browse.setStyleSheet("QPushButton { min-width: 0px; background-color: #1F1F2A; color: #BBB; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
         btn_browse.clicked.connect(lambda _=False, d=deck_code: self._on_browse_clicked(d))
         top_nav.addWidget(btn_browse)
 
         btn_menu = QPushButton("MENU")
         btn_menu.setCursor(Qt.PointingHandCursor)
-        btn_menu.setStyleSheet("QPushButton { min-width: 0px; background-color: #1F1F2A; color: #888; font-size: 8px; border-radius: 3px; padding: 2px 4px; }")
+        btn_menu.setStyleSheet("QPushButton { min-width: 0px; background-color: #1F1F2A; color: #888; font-size: 10px; border-radius: 3px; padding: 2px 4px; }")
         btn_menu.clicked.connect(lambda _=False, d=deck_code: self._on_menu_clicked(d))
         top_nav.addWidget(btn_menu)
 
         btn_back = QPushButton("BACK")
         btn_back.setCursor(Qt.PointingHandCursor)
-        btn_back.setStyleSheet("QPushButton { min-width: 0px; background-color: #1F1F2A; color: #888; font-size: 8px; border-radius: 3px; padding: 2px 4px; }")
+        btn_back.setStyleSheet("QPushButton { min-width: 0px; background-color: #1F1F2A; color: #888; font-size: 10px; border-radius: 3px; padding: 2px 4px; }")
         btn_back.clicked.connect(lambda _=False, d=deck_code: self._on_back_clicked(d))
         top_nav.addWidget(btn_back)
 
@@ -761,27 +778,27 @@ class DjPage(QWidget):
 
         btn_quantize = QPushButton("QUANTIZE")
         btn_quantize.setCursor(Qt.PointingHandCursor)
-        btn_quantize.setStyleSheet("QPushButton { min-width: 0px; background-color: #FF3344; color: #000000; font-size: 8px; font-weight: 900; border: 1.5px solid #FFFFFF; border-radius: 3px; padding: 2px 4px; }")
+        btn_quantize.setStyleSheet("QPushButton { min-width: 0px; background-color: #FF3344; color: #000000; font-size: 10px; font-weight: 900; border: 1.5px solid #FFFFFF; border-radius: 3px; padding: 2px 4px; }")
         btn_quantize.clicked.connect(lambda _=False, d=deck_code: self._toggle_quantize(d))
 
         btn_slip = QPushButton("SLIP")
         btn_slip.setCursor(Qt.PointingHandCursor)
-        btn_slip.setStyleSheet("QPushButton { min-width: 0px; background-color: #332010; color: #FF8822; font-size: 8px; font-weight: 900; border: 1px solid #FF8822; border-radius: 3px; padding: 2px 4px; }")
+        btn_slip.setStyleSheet("QPushButton { min-width: 0px; background-color: #332010; color: #FF8822; font-size: 10px; font-weight: 900; border: 1px solid #FF8822; border-radius: 3px; padding: 2px 4px; }")
         btn_slip.clicked.connect(lambda _=False, d=deck_code: self._toggle_slip(d))
 
         btn_rev = QPushButton("REV")
         btn_rev.setCursor(Qt.PointingHandCursor)
-        btn_rev.setStyleSheet("QPushButton { min-width: 0px; background-color: #20202E; color: #AAA; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
+        btn_rev.setStyleSheet("QPushButton { min-width: 0px; background-color: #20202E; color: #AAA; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
         btn_rev.clicked.connect(lambda _=False, d=deck_code: self._toggle_reverse(d))
 
         btn_vinyl = QPushButton("VINYL")
         btn_vinyl.setCursor(Qt.PointingHandCursor)
-        btn_vinyl.setStyleSheet("QPushButton { min-width: 0px; background-color: #152238; color: #00D2FF; font-size: 8px; font-weight: 900; border: 1px solid #00D2FF; border-radius: 3px; padding: 2px 4px; }")
+        btn_vinyl.setStyleSheet("QPushButton { min-width: 0px; background-color: #152238; color: #00D2FF; font-size: 10px; font-weight: 900; border: 1px solid #00D2FF; border-radius: 3px; padding: 2px 4px; }")
         btn_vinyl.clicked.connect(lambda _=False, a=is_deck_a, b=btn_vinyl: self._toggle_vinyl_mode(a, b))
 
         btn_mt = QPushButton("MASTER TEMPO")
         btn_mt.setCursor(Qt.PointingHandCursor)
-        btn_mt.setStyleSheet("QPushButton { min-width: 0px; background-color: #15331F; color: #22EC6A; font-size: 8px; font-weight: 900; border: 1px solid #22EC6A; border-radius: 3px; padding: 2px 4px; }")
+        btn_mt.setStyleSheet("QPushButton { min-width: 0px; background-color: #15331F; color: #22EC6A; font-size: 10px; font-weight: 900; border: 1px solid #22EC6A; border-radius: 3px; padding: 2px 4px; }")
         btn_mt.clicked.connect(lambda _=False, d=deck_code: self._toggle_master_tempo(d))
 
         modes_row.addWidget(btn_quantize)
@@ -811,14 +828,14 @@ class DjPage(QWidget):
         pitch_box = QVBoxLayout()
         pitch_box.setSpacing(2)
         pitch_lbl = QLabel("PITCH")
-        pitch_lbl.setStyleSheet("font-size: 8px; font-weight: 900; color: #888899; letter-spacing: 0.5px;")
+        pitch_lbl.setStyleSheet("font-size: 10px; font-weight: 900; color: #888899; letter-spacing: 0.5px;")
         pitch_lbl.setAlignment(Qt.AlignCenter)
         pitch_box.addWidget(pitch_lbl)
 
         btn_bend_up = QPushButton("+")
         btn_bend_up.setToolTip("Pitch Bend + (acelerar compás)")
         btn_bend_up.setCursor(Qt.PointingHandCursor)
-        btn_bend_up.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #AAA; font-size: 9px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
+        btn_bend_up.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #AAA; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
 
         pitch_fader = DjPitchFader(label="TEMPO", accent_color=accent)
         if is_deck_a:
@@ -830,13 +847,13 @@ class DjPage(QWidget):
 
         btn_pitch_reset = QPushButton("0.0%")
         btn_pitch_reset.setCursor(Qt.PointingHandCursor)
-        btn_pitch_reset.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #AAA; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
+        btn_pitch_reset.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #AAA; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
         btn_pitch_reset.clicked.connect(pitch_fader.resetPitch)
 
         btn_bend_down = QPushButton("-")
         btn_bend_down.setToolTip("Pitch Bend - (frenar compás)")
         btn_bend_down.setCursor(Qt.PointingHandCursor)
-        btn_bend_down.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #AAA; font-size: 9px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
+        btn_bend_down.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #AAA; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
 
         btn_bend_up.pressed.connect(lambda f=pitch_fader: f.setValue(f.value + 0.15))
         btn_bend_up.released.connect(lambda f=pitch_fader: f.setValue(f.value - 0.15))
@@ -877,12 +894,12 @@ class DjPage(QWidget):
 
         btn_jump_back = QPushButton("<< 1")
         btn_jump_back.setCursor(Qt.PointingHandCursor)
-        btn_jump_back.setStyleSheet("QPushButton { min-width: 0px; background-color: #20202E; color: #00E5FF; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 3px 4px; }")
+        btn_jump_back.setStyleSheet("QPushButton { min-width: 0px; background-color: #20202E; color: #00E5FF; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 3px 4px; }")
         btn_jump_back.clicked.connect(lambda _=False, a=is_deck_a: self._on_beat_jump(a, -1))
 
         btn_jump_fwd = QPushButton("1 >>")
         btn_jump_fwd.setCursor(Qt.PointingHandCursor)
-        btn_jump_fwd.setStyleSheet("QPushButton { min-width: 0px; background-color: #20202E; color: #00E5FF; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 3px 4px; }")
+        btn_jump_fwd.setStyleSheet("QPushButton { min-width: 0px; background-color: #20202E; color: #00E5FF; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 3px 4px; }")
         btn_jump_fwd.clicked.connect(lambda _=False, a=is_deck_a: self._on_beat_jump(a, 1))
 
         loop_jump_row.addWidget(btn_jump_back)
@@ -1065,7 +1082,7 @@ class DjPage(QWidget):
         hud_lay.setSpacing(2)
 
         self.hud_tag = QLabel("PRÓXIMA MEZCLA")
-        self.hud_tag.setStyleSheet("font-size: 9px; font-weight: 800; color: #FFC400; letter-spacing: 1px;")
+        self.hud_tag.setStyleSheet("font-size: 10px; font-weight: 800; color: #FFC400; letter-spacing: 1px;")
         hud_lay.addWidget(self.hud_tag)
 
         self.countdown = QLabel("Esperando inicio de sesión...")
@@ -1130,7 +1147,7 @@ class DjPage(QWidget):
 
         # CROSSFADER INTERACTIVO
         self.xf_cap = QLabel("CROSSFADER")
-        self.xf_cap.setStyleSheet("font-size: 9px; font-weight: 800; color: #888899; letter-spacing: 1px;")
+        self.xf_cap.setStyleSheet("font-size: 10px; font-weight: 800; color: #888899; letter-spacing: 1px;")
         self.xf_cap.setAlignment(Qt.AlignCenter)
 
         self.crossfader = DjCrossfader()
@@ -1174,7 +1191,7 @@ class DjPage(QWidget):
         combo_in = QComboBox()
         combo_in.addItems(["USB A", "USB B", "LINE", "PHONO"])
         combo_in.setCurrentText("USB A" if is_deck_a else "USB B")
-        combo_in.setStyleSheet("QComboBox { background-color: #181822; color: #AAA; font-size: 8px; border: 1px solid #282835; border-radius: 3px; padding: 1px 2px; }")
+        combo_in.setStyleSheet("QComboBox { background-color: #181822; color: #AAA; font-size: 10px; border: 1px solid #282835; border-radius: 3px; padding: 1px 2px; }")
         combo_in.currentTextChanged.connect(lambda txt, a=is_deck_a: self._on_channel_input_changed(a, txt))
         self._advanced.append(combo_in)
         lay.addWidget(combo_in)
@@ -1196,14 +1213,14 @@ class DjPage(QWidget):
         lay.addWidget(color_fx)
 
         # Cue / PFL botón
-        btn_cue = QPushButton(f"CUE CH{1 if is_deck_a else 2}")
+        btn_cue = QPushButton(f"CUE {1 if is_deck_a else 2}")
         btn_cue.setCursor(Qt.PointingHandCursor)
         btn_cue.setStyleSheet("""
             QPushButton {
                 min-width: 0px;
                 background-color: #2D2010;
                 color: #FFAA33;
-                font-size: 8px;
+                font-size: 10px;
                 font-weight: 800;
                 border: 1px solid #FFAA33;
                 border-radius: 3px;
@@ -1235,7 +1252,7 @@ class DjPage(QWidget):
         default_xf = 'A' if is_deck_a else 'B'
         xf_assign = QPushButton(f"XF: {default_xf}")
         xf_assign.setCursor(Qt.PointingHandCursor)
-        xf_assign.setStyleSheet("QPushButton { min-width: 0px; background-color: #181822; color: #888; font-size: 8px; border-radius: 2px; padding: 1px 3px; }")
+        xf_assign.setStyleSheet("QPushButton { min-width: 0px; background-color: #181822; color: #888; font-size: 10px; border-radius: 2px; padding: 1px 3px; }")
         xf_assign.clicked.connect(lambda _, a=is_deck_a: self._on_xf_assign_clicked(a))
         self._advanced.append(xf_assign)
         lay.addWidget(xf_assign)
@@ -1331,7 +1348,7 @@ class DjPage(QWidget):
 
     def _apply_responsive_layout(self, width: int):
         """Conmuta dinámicamente entre modo apaisado completo (3 columnas) y compacto (2 niveles)."""
-        target_mode = "wide" if width >= 940 else "compact"
+        target_mode = "wide" if width >= 940 else "compact" if width >= 690 else "stacked"
         if self._current_layout_mode == target_mode:
             return
         self._current_layout_mode = target_mode
@@ -1351,13 +1368,11 @@ class DjPage(QWidget):
             wide_row.setContentsMargins(0, 0, 0, 0)
             wide_row.setSpacing(10)
             wide_row.addWidget(self.deck_a_frame, 4)
-            self.mixer_frame.setMinimumWidth(286)
             wide_row.addWidget(self.mixer_frame, 3)
             wide_row.addWidget(self.deck_b_frame, 4)
             self.console_box_layout.addLayout(wide_row)
         else:
-            self.mixer_frame.setMinimumWidth(0)
-            decks_row = QHBoxLayout()
+            decks_row = QHBoxLayout() if target_mode == "compact" else QVBoxLayout()      # muy estrecha: un plato debajo del otro
             decks_row.setContentsMargins(0, 0, 0, 0)
             decks_row.setSpacing(8)
             decks_row.addWidget(self.deck_a_frame, 1)
@@ -1365,12 +1380,25 @@ class DjPage(QWidget):
             self.console_box_layout.addLayout(decks_row)
 
             self.console_box_layout.addWidget(self.mixer_frame)
+        self._fit_mixer()
+
+    def _fit_mixer(self):
+        """Los botones del mezclador miden, como poco, lo que su texto: antes se aplastaban y salían cortados."""
+        for b in self.mixer_frame.findChildren(QPushButton):
+            if b.text():
+                b.ensurePolished()
+                b.setMinimumWidth(b.sizeHint().width())
+        self.mixer_frame.setMinimumWidth(0)                 # que cuente lo que de verdad ocupa
+        self.mixer_layout.invalidate()
+        if self._current_layout_mode == "wide":
+            self.mixer_frame.setMinimumWidth(max(286, self.mixer_layout.minimumSize().width()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         w = self.width()
         if w > 50:
             self._apply_responsive_layout(w)
+            self._fit_top_bar()
         extra = max(0, self.height() - 660)             # en una ventana alta crecen los platos y las ondas, no los huecos
         for jog, wave in ((self.jog_a, self.wave_a), (self.jog_b, self.wave_b)):
             jog.setMinimumHeight(min(300, 150 + int(extra * 0.45)))
@@ -1401,7 +1429,7 @@ class DjPage(QWidget):
         tray_lay.setSpacing(8)
 
         head_row = QHBoxLayout()
-        tray_title = QLabel("PRÓXIMAS PISTAS DE LA SESIÓN DJ")
+        tray_title = QLabel("LO QUE VIENE")
         tray_title.setStyleSheet("font-size: 11px; font-weight: 900; color: #FFFFFF; letter-spacing: 1px;")
         head_row.addWidget(tray_title)
         head_row.addStretch()
@@ -1507,7 +1535,7 @@ class DjPage(QWidget):
             setattr(self, attr_name, True)
             if btn:
                 btn.setText(f"USB {1 if deck == 'A' else 2} ●")
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A3828; color: #1ED760; font-size: 8px; font-weight: 800; border: 1px solid #1ED760; border-radius: 3px; padding: 2px 4px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A3828; color: #1ED760; font-size: 10px; font-weight: 800; border: 1px solid #1ED760; border-radius: 3px; padding: 2px 4px; }")
             if self.main_window and hasattr(self.main_window, "notify"):
                 self.main_window.notify(f"Deck {deck}: Unidad USB conectada correctamente (Biblioteca lista).")
         else:
@@ -1528,7 +1556,7 @@ class DjPage(QWidget):
         btn = getattr(self, f"btn_usb_{deck.lower()}", None)
         if btn:
             btn.setText(f"USB {1 if deck == 'A' else 2} ○")
-            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 8px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
+            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 10px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
         scr = self.screen_a if deck == "A" else self.screen_b
         if scr:
             scr.setTrack("NO MEDIA", "USB expulsado con seguridad")
@@ -1638,9 +1666,9 @@ class DjPage(QWidget):
             btn = self.btn_quantize_b
 
         if state:
-            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 8px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
+            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 10px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
         else:
-            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 8px; border-radius: 3px; padding: 2px 4px; }")
+            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 10px; border-radius: 3px; padding: 2px 4px; }")
 
         self._update_screen_badges(deck)
         if self.main_window and hasattr(self.main_window, "notify"):
@@ -1663,9 +1691,9 @@ class DjPage(QWidget):
             btn = self.btn_slip_b
 
         if state:
-            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #381A1A; color: #FF4444; font-size: 8px; font-weight: 800; border: 1px solid #FF4444; border-radius: 3px; padding: 2px 4px; }")
+            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #381A1A; color: #FF4444; font-size: 10px; font-weight: 800; border: 1px solid #FF4444; border-radius: 3px; padding: 2px 4px; }")
         else:
-            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 8px; border-radius: 3px; padding: 2px 4px; }")
+            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 10px; border-radius: 3px; padding: 2px 4px; }")
 
         self._update_screen_badges(deck)
         if self.main_window and hasattr(self.main_window, "notify"):
@@ -1681,14 +1709,14 @@ class DjPage(QWidget):
             state = self._rev_active_a
             btn = self.btn_rev_a
             if state:
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 8px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 10px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
                 if not self._rev_timer_a:
                     self._rev_timer_a = QTimer(self)
                     self._rev_timer_a.setInterval(60)
                     self._rev_timer_a.timeout.connect(lambda: self._do_reverse_step("A"))
                 self._rev_timer_a.start()
             else:
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 8px; border-radius: 3px; padding: 2px 4px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 10px; border-radius: 3px; padding: 2px 4px; }")
                 if self._rev_timer_a:
                     self._rev_timer_a.stop()
         else:
@@ -1696,9 +1724,9 @@ class DjPage(QWidget):
             state = self._rev_active_b
             btn = self.btn_rev_b
             if state:
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 8px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 10px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
             else:
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 8px; border-radius: 3px; padding: 2px 4px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 10px; border-radius: 3px; padding: 2px 4px; }")
 
         if self.main_window and hasattr(self.main_window, "notify"):
             txt = "activada (Reproduciendo hacia atrás)" if state else "desactivada"
@@ -1727,9 +1755,9 @@ class DjPage(QWidget):
             btn = self.btn_mt_b
 
         if state:
-            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A2438; color: #44AAFF; font-size: 8px; font-weight: 800; border: 1px solid #44AAFF; border-radius: 3px; padding: 2px 4px; }")
+            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A2438; color: #44AAFF; font-size: 10px; font-weight: 800; border: 1px solid #44AAFF; border-radius: 3px; padding: 2px 4px; }")
         else:
-            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 8px; border-radius: 3px; padding: 2px 4px; }")
+            btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A22; color: #666; font-size: 10px; border-radius: 3px; padding: 2px 4px; }")
 
         self._update_screen_badges(deck)
         if self.main_window and hasattr(self.main_window, "notify"):
@@ -1993,11 +2021,11 @@ class DjPage(QWidget):
         jog.setVinylMode(new_mode)
         deck_str = "A" if is_deck_a else "B"
         if new_mode:
-            btn_widget.setStyleSheet("QPushButton { min-width: 0px; background-color: #152238; color: #00D2FF; font-size: 8px; font-weight: 900; border: 1px solid #00D2FF; border-radius: 3px; padding: 2px 4px; }")
+            btn_widget.setStyleSheet("QPushButton { min-width: 0px; background-color: #152238; color: #00D2FF; font-size: 10px; font-weight: 900; border: 1px solid #00D2FF; border-radius: 3px; padding: 2px 4px; }")
             if self.main_window and hasattr(self.main_window, "notify"):
                 self.main_window.notify(f"Deck {deck_str}: Modo Vinilo activado (Scratch & Needle Scrub)")
         else:
-            btn_widget.setStyleSheet("QPushButton { min-width: 0px; background-color: #20202A; color: #777788; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
+            btn_widget.setStyleSheet("QPushButton { min-width: 0px; background-color: #20202A; color: #777788; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 2px 4px; }")
             if self.main_window and hasattr(self.main_window, "notify"):
                 self.main_window.notify(f"Deck {deck_str}: Modo CDJ activado (Pitch Bend)")
         self._update_screen_badges(deck_str)
@@ -2119,9 +2147,9 @@ class DjPage(QWidget):
 
         if btn:
             if state:
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #FFAA33; color: #000; font-size: 8px; font-weight: 900; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #FFAA33; color: #000; font-size: 10px; font-weight: 900; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
             else:
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 8px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #2D2010; color: #FFAA33; font-size: 10px; font-weight: 800; border: 1px solid #FFAA33; border-radius: 3px; padding: 2px 4px; }")
 
         if self.main_window and hasattr(self.main_window, "notify"):
             txt = "activada" if state else "desactivada"
@@ -2142,11 +2170,11 @@ class DjPage(QWidget):
         if btn:
             btn.setText(f"XF: {new_val}")
             if new_val == "THRU":
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #252535; color: #FFF; font-size: 8px; font-weight: bold; border-radius: 2px; padding: 1px 3px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #252535; color: #FFF; font-size: 10px; font-weight: bold; border-radius: 2px; padding: 1px 3px; }")
             elif new_val == "A":
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #153020; color: #1ED760; font-size: 8px; font-weight: bold; border-radius: 2px; padding: 1px 3px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #153020; color: #1ED760; font-size: 10px; font-weight: bold; border-radius: 2px; padding: 1px 3px; }")
             else:
-                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #352015; color: #FF7700; font-size: 8px; font-weight: bold; border-radius: 2px; padding: 1px 3px; }")
+                btn.setStyleSheet("QPushButton { min-width: 0px; background-color: #352015; color: #FF7700; font-size: 10px; font-weight: bold; border-radius: 2px; padding: 1px 3px; }")
 
         self._apply_audio_gains()
         deck_str = "CH 1" if is_deck_a else "CH 2"
@@ -2823,7 +2851,7 @@ class DjPage(QWidget):
         self._upcoming_paths = [t.get("local_path", "") for t in (upcoming or [])]
         self._upcoming_tracks_cache = list(upcoming or [])
         if hasattr(self, "virtual_browser") and upcoming:
-            self.virtual_browser.setTracks(list(upcoming))
+            self.virtual_browser.set_queue(list(upcoming))
         if upcoming:
             for idx, track in enumerate(upcoming[:UPCOMING_SHOWN]):
                 t_title = track.get("title", "Desconocido")
@@ -2835,6 +2863,8 @@ class DjPage(QWidget):
                 t_key = an.get("tone") or track.get("key", "")
                 t_key_str = f" • ♫ {t_key}" if t_key else ""
                 desc = describe_fn(track) if describe_fn else ""
+                if desc:                        # la descripción ya trae el BPM y el tono
+                    t_bpm_str = t_key_str = ""
                 desc_str = f" — {desc}" if desc else ""
                 row_str = f"{idx + 1}.  {t_title} — {t_artist}{t_bpm_str}{t_key_str}{desc_str}"
                 self.upcoming_list.addItem(row_str)

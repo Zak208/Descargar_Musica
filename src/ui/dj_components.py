@@ -7,7 +7,7 @@ Incluye:
 - DjFader: Fader vertical de volumen de canal con escala en dB.
 """
 import math
-from PySide6.QtCore import Qt, Signal, QRectF, QPointF, QTimer, Property, QPropertyAnimation, QEasingCurve
+from PySide6.QtCore import QSize, Qt, Signal, QRectF, QPointF, QTimer, Property, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QLinearGradient, QRadialGradient, QConicalGradient,
     QPainterPath, QPixmap, QFont
@@ -876,7 +876,7 @@ class DjHotCuePads(QWidget):
                     min-width: 0px;
                     background-color: #1A1A22;
                     color: #888899;
-                    font-size: 8px;
+                    font-size: 10px;
                     font-weight: 800;
                     border: 1px solid #282835;
                     border-radius: 3px;
@@ -912,7 +912,7 @@ class DjHotCuePads(QWidget):
                     border: 1.5px solid {c};
                     border-radius: 4px;
                 }}
-                QPushButton:hover {{ background-color: {c}33; }}
+                QPushButton:hover {{ background-color: #33{c[1:]}; }}
                 QPushButton:pressed {{ background-color: {c}; color: #000000; }}
             """)
             btn.clicked.connect(lambda _=False, idx=i: self._on_pad_clicked(idx))
@@ -934,8 +934,8 @@ class DjHotCuePads(QWidget):
         self._update_mode_ui()
 
     def _update_mode_ui(self):
-        active_style = "background-color: #2E2E42; color: #FFFFFF; font-size: 8px; font-weight: 900; border: 1px solid #00E5FF; border-radius: 3px; padding: 2px 4px;"
-        idle_style = "background-color: #1A1A22; color: #888899; font-size: 8px; font-weight: 800; border: 1px solid #282835; border-radius: 3px; padding: 2px 4px;"
+        active_style = "background-color: #2E2E42; color: #FFFFFF; font-size: 10px; font-weight: 900; border: 1px solid #00E5FF; border-radius: 3px; padding: 2px 4px;"
+        idle_style = "background-color: #1A1A22; color: #888899; font-size: 10px; font-weight: 800; border: 1px solid #282835; border-radius: 3px; padding: 2px 4px;"
         self.btn_mode_cue.setStyleSheet(active_style if self._mode == "HOT CUE" else idle_style)
         self.btn_mode_loop.setStyleSheet(active_style if self._mode == "LOOP" else idle_style)
         self.btn_mode_jump.setStyleSheet(active_style if self._mode == "JUMP" else idle_style)
@@ -964,7 +964,7 @@ class DjHotCuePads(QWidget):
                         border: 2px solid #FFFFFF;
                         border-radius: 4px;
                     }}
-                    QPushButton:hover {{ background-color: {c}CC; }}
+                    QPushButton:hover {{ background-color: #CC{c[1:]}; }}
                 """)
             else:
                 btn.setText(str(idx + 1))
@@ -977,7 +977,7 @@ class DjHotCuePads(QWidget):
                         border: 1.5px solid {c};
                         border-radius: 4px;
                     }}
-                    QPushButton:hover {{ background-color: {c}33; }}
+                    QPushButton:hover {{ background-color: #33{c[1:]}; }}
                     QPushButton:pressed {{ background-color: {c}; color: #000000; }}
                 """)
 
@@ -1011,7 +1011,7 @@ class DjLoopControls(QWidget):
                 min-width: 0px;
                 background-color: #383015;
                 color: #FFDD44;
-                font-size: 8px;
+                font-size: 10px;
                 font-weight: 900;
                 border: 1px solid #FFDD44;
                 border-radius: 3px;
@@ -1028,7 +1028,7 @@ class DjLoopControls(QWidget):
                 min-width: 0px;
                 background-color: #383015;
                 color: #FFDD44;
-                font-size: 8px;
+                font-size: 10px;
                 font-weight: 900;
                 border: 1px solid #FFDD44;
                 border-radius: 3px;
@@ -1045,7 +1045,7 @@ class DjLoopControls(QWidget):
                 min-width: 0px;
                 background-color: #382415;
                 color: #FF8822;
-                font-size: 8px;
+                font-size: 10px;
                 font-weight: 900;
                 border: 1px solid #FF8822;
                 border-radius: 3px;
@@ -1057,12 +1057,12 @@ class DjLoopControls(QWidget):
 
         self.btn_half = QPushButton("1/2X")
         self.btn_half.setCursor(Qt.PointingHandCursor)
-        self.btn_half.setStyleSheet("QPushButton { min-width: 0px; background-color: #1E1E26; color: #AAA; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 3px 4px; }")
+        self.btn_half.setStyleSheet("QPushButton { min-width: 0px; background-color: #1E1E26; color: #AAA; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 3px 4px; }")
         self.btn_half.clicked.connect(self.halfLoopRequested.emit)
 
         self.btn_double = QPushButton("2X")
         self.btn_double.setCursor(Qt.PointingHandCursor)
-        self.btn_double.setStyleSheet("QPushButton { min-width: 0px; background-color: #1E1E26; color: #AAA; font-size: 8px; font-weight: bold; border-radius: 3px; padding: 3px 4px; }")
+        self.btn_double.setStyleSheet("QPushButton { min-width: 0px; background-color: #1E1E26; color: #AAA; font-size: 10px; font-weight: bold; border-radius: 3px; padding: 3px 4px; }")
         self.btn_double.clicked.connect(self.doubleLoopRequested.emit)
 
         lay.addWidget(self.btn_in)
@@ -1079,7 +1079,7 @@ class DjLoopControls(QWidget):
                     min-width: 0px;
                     background-color: #FF8822;
                     color: #000000;
-                    font-size: 8px;
+                    font-size: 10px;
                     font-weight: 900;
                     border: 1.5px solid #FFFFFF;
                     border-radius: 3px;
@@ -1092,7 +1092,7 @@ class DjLoopControls(QWidget):
                     min-width: 0px;
                     background-color: #382415;
                     color: #FF8822;
-                    font-size: 8px;
+                    font-size: 10px;
                     font-weight: 900;
                     border: 1px solid #FF8822;
                     border-radius: 3px;
@@ -1135,7 +1135,7 @@ class DjBeatFxRack(QWidget):
         """)
 
         lbl_head = QLabel("BEAT FX (DJM-A9)")
-        lbl_head.setStyleSheet("font-size: 9px; font-weight: 900; color: #00D2FF; letter-spacing: 1px;")
+        lbl_head.setStyleSheet("font-size: 10px; font-weight: 900; color: #00D2FF; letter-spacing: 1px;")
         lbl_head.setAlignment(Qt.AlignCenter)
         lay.addWidget(lbl_head)
 
@@ -1149,7 +1149,7 @@ class DjBeatFxRack(QWidget):
         self.lbl_fx_name = QLabel(self._current_fx)
         self.lbl_fx_name.setStyleSheet("font-size: 11px; font-weight: 900; color: #00E5FF;")
         self.lbl_ch = QLabel(self._current_ch)
-        self.lbl_ch.setStyleSheet("font-size: 9px; font-weight: bold; color: #FF9900;")
+        self.lbl_ch.setStyleSheet("font-size: 10px; font-weight: bold; color: #FF9900;")
         scr_top.addWidget(self.lbl_fx_name)
         scr_top.addStretch()
         scr_top.addWidget(self.lbl_ch)
@@ -1159,7 +1159,7 @@ class DjBeatFxRack(QWidget):
         self.lbl_beat = QLabel(f"BEAT: {self.BEATS[self._beat_idx]}")
         self.lbl_beat.setStyleSheet("font-size: 10px; font-weight: 800; color: #FFFFFF; font-family: monospace;")
         self.lbl_bpm = QLabel("128.0 BPM")
-        self.lbl_bpm.setStyleSheet("font-size: 9px; color: #888899;")
+        self.lbl_bpm.setStyleSheet("font-size: 10px; color: #888899;")
         scr_bot.addWidget(self.lbl_beat)
         scr_bot.addStretch()
         scr_bot.addWidget(self.lbl_bpm)
@@ -1171,12 +1171,12 @@ class DjBeatFxRack(QWidget):
         sel_row.setSpacing(4)
         self.combo_fx = QComboBox()
         self.combo_fx.addItems(self.EFFECTS)
-        self.combo_fx.setStyleSheet("QComboBox { background-color: #1A1A24; color: #CCC; font-size: 9px; font-weight: bold; border: 1px solid #333345; border-radius: 4px; padding: 2px 4px; }")
+        self.combo_fx.setStyleSheet("QComboBox { background-color: #1A1A24; color: #CCC; font-size: 10px; font-weight: bold; border: 1px solid #333345; border-radius: 4px; padding: 2px 4px; }")
         self.combo_fx.currentTextChanged.connect(self._on_fx_selected)
 
         self.combo_ch = QComboBox()
         self.combo_ch.addItems(self.CHANNELS)
-        self.combo_ch.setStyleSheet("QComboBox { background-color: #1A1A24; color: #CCC; font-size: 9px; font-weight: bold; border: 1px solid #333345; border-radius: 4px; padding: 2px 4px; }")
+        self.combo_ch.setStyleSheet("QComboBox { background-color: #1A1A24; color: #CCC; font-size: 10px; font-weight: bold; border: 1px solid #333345; border-radius: 4px; padding: 2px 4px; }")
         self.combo_ch.currentTextChanged.connect(self._on_ch_selected)
 
         sel_row.addWidget(self.combo_fx, 2)
@@ -1204,7 +1204,7 @@ class DjBeatFxRack(QWidget):
         ctrl_row.addWidget(self.btn_next_beat)
         lay.addLayout(ctrl_row)
 
-        self.btn_on_off = QPushButton("BEAT FX ON/OFF")
+        self.btn_on_off = QPushButton("BEAT FX")
         self.btn_on_off.setCursor(Qt.PointingHandCursor)
         self.btn_on_off.setStyleSheet("""
             QPushButton {
@@ -1340,7 +1340,7 @@ class DjMasterMonitorSection(QWidget):
         lay.setSpacing(6)
 
         lbl = QLabel("MONITOR / MASTER")
-        lbl.setStyleSheet("font-size: 8px; font-weight: 800; color: #888899; letter-spacing: 0.5px;")
+        lbl.setStyleSheet("font-size: 10px; font-weight: 800; color: #888899; letter-spacing: 0.5px;")
         lbl.setAlignment(Qt.AlignCenter)
         lay.addWidget(lbl)
 
@@ -1375,7 +1375,7 @@ class DjMasterMonitorSection(QWidget):
                 min-width: 0px;
                 background-color: #2D2010;
                 color: #FFAA33;
-                font-size: 9px;
+                font-size: 10px;
                 font-weight: 800;
                 border: 1px solid #FFAA33;
                 border-radius: 4px;
@@ -1388,7 +1388,7 @@ class DjMasterMonitorSection(QWidget):
         self.btn_hp_ab = QPushButton("HP A")
         self.btn_hp_a_b = self.btn_hp_ab
         self.btn_hp_ab.setCursor(Qt.PointingHandCursor)
-        self.btn_hp_ab.setStyleSheet("QPushButton { min-width: 0px; background-color: #1E1E26; color: #00E5FF; font-size: 9px; font-weight: bold; border-radius: 4px; padding: 3px 6px; border: 1px solid #00E5FF; }")
+        self.btn_hp_ab.setStyleSheet("QPushButton { min-width: 0px; background-color: #1E1E26; color: #00E5FF; font-size: 10px; font-weight: bold; border-radius: 4px; padding: 3px 6px; border: 1px solid #00E5FF; }")
         self.btn_hp_ab.clicked.connect(self._toggle_hp_ab)
 
         cue_row.addWidget(self.btn_cue_master)
@@ -1403,7 +1403,7 @@ class DjMasterMonitorSection(QWidget):
                     min-width: 0px;
                     background-color: #FFAA33;
                     color: #000000;
-                    font-size: 9px;
+                    font-size: 10px;
                     font-weight: 900;
                     border: 1.5px solid #FFFFFF;
                     border-radius: 4px;
@@ -1416,7 +1416,7 @@ class DjMasterMonitorSection(QWidget):
                     min-width: 0px;
                     background-color: #2D2010;
                     color: #FFAA33;
-                    font-size: 9px;
+                    font-size: 10px;
                     font-weight: 800;
                     border: 1px solid #FFAA33;
                     border-radius: 4px;
@@ -1430,7 +1430,7 @@ class DjMasterMonitorSection(QWidget):
         self._hp_ab_mode = "B" if self._hp_ab_mode == "A" else "A"
         color = "#00E5FF" if self._hp_ab_mode == "A" else "#FF7700"
         self.btn_hp_ab.setText(f"HP {self._hp_ab_mode}")
-        self.btn_hp_ab.setStyleSheet(f"QPushButton {{ min-width: 0px; background-color: #1E1E26; color: {color}; font-size: 9px; font-weight: bold; border-radius: 4px; padding: 3px 6px; border: 1px solid {color}; }}")
+        self.btn_hp_ab.setStyleSheet(f"QPushButton {{ min-width: 0px; background-color: #1E1E26; color: {color}; font-size: 10px; font-weight: bold; border-radius: 4px; padding: 3px 6px; border: 1px solid {color}; }}")
         self.hpAbToggled.emit(self._hp_ab_mode)
 
 
@@ -1460,7 +1460,7 @@ class DjRearPanelDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Panel Posterior de Conexiones I/O - Mesa Pioneer DJM-A9 & CDJs")
-        self.resize(800, 440)
+        self.resize(900, 640)
         self.setStyleSheet("""
             QDialog {
                 background-color: #121218;
@@ -1478,11 +1478,13 @@ class DjRearPanelDialog(QDialog):
         layout.addWidget(title)
 
         desc = QLabel("Emulación física interactiva de las conexiones profesionales. Haz clic en cualquier puerto para conectar/desconectar o consultar especificaciones:")
-        desc.setStyleSheet("font-size: 11px; color: #888899;")
+        desc.setStyleSheet("font-size: 12px; color: #A0A0B0;")
+        desc.setWordWrap(True)
         layout.addWidget(desc)
 
         chassis = QFrame()
-        chassis.setStyleSheet("background-color: #0B0B0F; border: 2px solid #20202C; border-radius: 8px;")
+        chassis.setStyleSheet("QFrame#Chassis { background-color: #0B0B0F; border: 2px solid #20202C; border-radius: 8px; }")
+        chassis.setObjectName("Chassis")
         ch_lay = QGridLayout(chassis)
         ch_lay.setContentsMargins(12, 12, 12, 12)
         ch_lay.setSpacing(8)
@@ -1493,7 +1495,8 @@ class DjRearPanelDialog(QDialog):
         col = 0
         for name, desc_text, badge, color, specs in self.CONNECTORS:
             card = QPushButton()
-            card.setText(f"{name} [CONECTADO]")
+            card.setAccessibleName(f"{name}: conectado")          # sin texto propio: se pintaba encima de las etiquetas
+            card.setMinimumHeight(104)
             card.setCursor(Qt.PointingHandCursor)
             card.setStyleSheet("""
                 QPushButton {
@@ -1509,26 +1512,26 @@ class DjRearPanelDialog(QDialog):
                 }
             """)
             c_lay = QVBoxLayout(card)
-            c_lay.setContentsMargins(4, 4, 4, 4)
+            c_lay.setContentsMargins(10, 8, 10, 8)
             c_lay.setSpacing(2)
 
             top = QHBoxLayout()
             lbl_name = QLabel(name)
-            lbl_name.setStyleSheet("font-size: 11px; font-weight: 800; color: #FFFFFF;")
+            lbl_name.setStyleSheet("font-size: 13px; font-weight: 800; color: #FFFFFF; background: transparent;")
             lbl_badge = QLabel(badge)
-            lbl_badge.setStyleSheet(f"font-size: 9px; font-weight: 800; color: {color}; background-color: {color}22; border-radius: 3px; padding: 1px 4px;")
+            lbl_badge.setStyleSheet(f"font-size: 10px; font-weight: 800; color: {color}; background-color: #22{color[1:]}; border-radius: 3px; padding: 1px 4px;")
             top.addWidget(lbl_name)
             top.addStretch()
-            top.addWidget(lbl_badge)
+            top.addWidget(lbl_badge, 0, Qt.AlignVCenter)
             c_lay.addLayout(top)
 
             lbl_d = QLabel(desc_text)
-            lbl_d.setStyleSheet("font-size: 9px; color: #9999A8;")
+            lbl_d.setStyleSheet("font-size: 11px; color: #A8A8B8; background: transparent;")
             lbl_d.setWordWrap(True)
             c_lay.addWidget(lbl_d)
 
             status_lbl = QLabel("● CONECTADO")
-            status_lbl.setStyleSheet(f"font-size: 8.5px; font-weight: 800; color: {color};")
+            status_lbl.setStyleSheet(f"font-size: 11px; background: transparent; font-weight: 800; color: {color};")
             c_lay.addWidget(status_lbl)
 
             self._conn_states[name] = {"connected": True, "status_lbl": status_lbl, "color": color, "specs": specs}
@@ -1545,7 +1548,7 @@ class DjRearPanelDialog(QDialog):
 
         btn_row = QHBoxLayout()
         self.lbl_info = QLabel("Haz clic en cualquier puerto para ver sus especificaciones técnicas.")
-        self.lbl_info.setStyleSheet("font-size: 10px; color: #00E5FF; font-style: italic;")
+        self.lbl_info.setStyleSheet("font-size: 12px; color: #00E5FF; font-style: italic;")
         btn_row.addWidget(self.lbl_info, 1)
 
         btn_close = QPushButton("Cerrar Panel Posterior")
@@ -1573,16 +1576,16 @@ class DjRearPanelDialog(QDialog):
         is_conn = info["connected"]
         btn = self._connector_buttons.get(name)
         if btn:
-            btn.setText(f"{name} [{'CONECTADO' if is_conn else 'DESCONECTADO'}]")
+            btn.setAccessibleName(f"{name}: {'conectado' if is_conn else 'desconectado'}")
         lbl = info["status_lbl"]
         color = info["color"]
         if is_conn:
             lbl.setText("● CONECTADO")
-            lbl.setStyleSheet(f"font-size: 8.5px; font-weight: 800; color: {color};")
+            lbl.setStyleSheet(f"font-size: 11px; background: transparent; font-weight: 800; color: {color};")
             self.lbl_info.setText(f"{name}: CONECTADO | {info['specs']}")
         else:
             lbl.setText("○ DESCONECTADO")
-            lbl.setStyleSheet("font-size: 8.5px; font-weight: 800; color: #666677;")
+            lbl.setStyleSheet("font-size: 11px; background: transparent; font-weight: 800; color: #666677;")
             self.lbl_info.setText(f"{name}: DESCONECTADO (Señal interrumpida)")
         self.connectionToggled.emit(name, is_conn)
 
@@ -1591,8 +1594,7 @@ class DjRearPanelDialog(QDialog):
 # 7. ENTORNO Y EQUIPAMIENTO ADICIONAL DE CABINA DJ
 # =====================================================================================================
 class DjEnvironmentBar(QFrame):
-    """Barra interactiva del equipamiento del DJ:
-    DJ Headphones, Studio Monitors, PA Speakers, Subwoofer, Microphone, USB Flash Drive, Laptop, Audio Interface, DJ Stand."""
+    """Atajos de cabina. Solo los que hacen algo: los demás aparatos que había (portátil, tarjeta, soporte...) eran decorado."""
     itemTriggered = Signal(str, str)  # item_id, title
 
     def __init__(self, parent=None):
@@ -1604,20 +1606,18 @@ class DjEnvironmentBar(QFrame):
                 border-radius: 8px;
             }
         """)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(8, 4, 8, 4)
-        lay.setSpacing(6)
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(8, 4, 8, 4)
+        self._grid.setSpacing(6)
+        self._columns = 0
 
         self._items = [
-            ("headphones", "🎧 Headphones", "Preescucha en privado de temas sin salir a público (PFL Cue)", "#00E5FF"),
-            ("monitors", "🔊 Monitors", "Monitores activos de cabina para mezcla de precisión (Booth Mute)", "#00FF66"),
-            ("pa", "📢 PA Speakers", "Sistema de sonido frontal para la pista de baile (Master Mute)", "#FFDD00"),
-            ("subwoofer", "💥 Subwoofer", "Pegada en frecuencias subgraves con pegada dinámica (Bass Boost)", "#FF5533"),
-            ("mic", "🎙️ Mic", "Micrófono de cabina con atenuación Talkover automática", "#FFAA00"),
-            ("usb", "💾 USB Drive", "Memorias USB montadas y listas para carga de canciones (Explorar)", "#00E5FF"),
-            ("laptop", "💻 Laptop", "Núcleo de reproducción y análisis de audio Antigravity DJ (Stats)", "#BB88FF"),
-            ("audio_if", "🎛️ Audio I/F", "Tarjeta de sonido profesional 24-bit / 96 kHz (Config)", "#00FF66"),
-            ("stand", "🏗️ DJ Stand", "Cabina y soporte ergonómico con aislamiento acústico (Luces)", "#888899"),
+            ("headphones", "Auriculares", "Oír en los auriculares lo que está sonando", "#00E5FF"),
+            ("pa_system", "Silenciar altavoces", "Corta o devuelve el sonido de la mesa", "#FFDD00"),
+            ("subwoofer", "Más graves", "Refuerza los graves de las dos canciones", "#FF5533"),
+            ("talkover", "Hablar por encima", "Baja la música mientras hablas", "#FFAA00"),
+            ("usbs", "Elegir canción", "Abre el explorador para cargar una canción en la mesa", "#00E5FF"),
+            ("rear_panel", "Conexiones", "Las entradas y salidas de una cabina de verdad", "#888899"),
         ]
 
         self.buttons = {}
@@ -1628,20 +1628,35 @@ class DjEnvironmentBar(QFrame):
             btn.setStyleSheet(f"""
                 QPushButton {{
                     min-width: 0px;
-                    font-size: 10px;
-                    font-weight: 800;
+                    font-size: 12px;
+                    font-weight: 700;
                     color: #CCCCCC;
                     background-color: #1A1A24;
                     border: 1px solid #282836;
                     border-radius: 4px;
-                    padding: 3px 6px;
+                    padding: 6px 10px;
                 }}
                 QPushButton:hover {{ color: {color}; border-color: {color}; background-color: #242434; }}
-                QPushButton:pressed {{ background-color: {color}33; }}
+                QPushButton:pressed {{ background-color: #33{color[1:]}; }}
             """)
             btn.clicked.connect(lambda _=False, i=item_id, t=title: self._on_item_clicked(i, t))
             self.buttons[item_id] = btn
-            lay.addWidget(btn)
+        self._place(len(self._items))
+
+    def _place(self, columns: int):
+        """En una fila o, si no caben, en dos."""
+        if columns == self._columns:
+            return
+        self._columns = columns
+        for i, btn in enumerate(self.buttons.values()):
+            self._grid.addWidget(btn, i // columns, i % columns)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place(len(self._items) if self.width() >= 700 else 3)
+
+    def minimumSizeHint(self):
+        return QSize(360, super().minimumSizeHint().height())
 
     def _on_item_clicked(self, item_id: str, title: str):
         self.itemTriggered.emit(item_id, title)
@@ -1703,7 +1718,7 @@ class DjColorFxSelector(QWidget):
                         min-width: 0px;
                         background-color: {col};
                         color: #000000;
-                        font-size: 7.5px;
+                        font-size: 10px;
                         font-weight: 900;
                         border: 1px solid #FFFFFF;
                         border-radius: 3px;
@@ -1715,8 +1730,8 @@ class DjColorFxSelector(QWidget):
                     QPushButton {{
                         min-width: 0px;
                         background-color: #181822;
-                        color: {col}AA;
-                        font-size: 7.5px;
+                        color: #AA{col[1:]};
+                        font-size: 10px;
                         font-weight: 800;
                         border: 1px solid #282836;
                         border-radius: 3px;
@@ -1782,7 +1797,7 @@ class DjTrackBrowserDialog(QDialog):
         lbl_icon.setStyleSheet("font-size: 18px;")
         top.addWidget(lbl_icon)
 
-        lbl_t = QLabel(f"PIONEER CDJ BROWSE — CARGAR EN DECK {target_deck}")
+        lbl_t = QLabel(f"Elegir canción para el plato {target_deck}")
         lbl_t.setStyleSheet("font-size: 14px; font-weight: 900; color: #00E5FF; letter-spacing: 1px;")
         top.addWidget(lbl_t)
         top.addStretch()
@@ -1820,13 +1835,13 @@ class DjTrackBrowserDialog(QDialog):
 
         btn_row.addStretch()
 
-        btn_load_a = QPushButton("LOAD A")
+        btn_load_a = QPushButton("Poner en A")
         btn_load_a.setCursor(Qt.PointingHandCursor)
         btn_load_a.setStyleSheet("QPushButton { background-color: #1A3828; color: #1ED760; font-size: 11px; font-weight: 900; border: 1.5px solid #1ED760; border-radius: 6px; padding: 6px 14px; } QPushButton:hover { background-color: #244C36; }")
         btn_load_a.clicked.connect(lambda: self._load_selected("A"))
         btn_row.addWidget(btn_load_a)
 
-        btn_load_b = QPushButton("LOAD B")
+        btn_load_b = QPushButton("Poner en B")
         btn_load_b.setCursor(Qt.PointingHandCursor)
         btn_load_b.setStyleSheet("QPushButton { background-color: #382415; color: #FF7700; font-size: 11px; font-weight: 900; border: 1.5px solid #FF7700; border-radius: 6px; padding: 6px 14px; } QPushButton:hover { background-color: #4C301D; }")
         btn_load_b.clicked.connect(lambda: self._load_selected("B"))
@@ -2594,6 +2609,9 @@ class DjVirtualBrowser(QWidget):
         super().__init__(parent)
         self.parent_window = parent_window
         self._tracks = []
+        self._queue = []
+        self._shown = []                # las filas de la tabla, ya filtradas
+        self._source = "queue"
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
@@ -2604,7 +2622,7 @@ class DjVirtualBrowser(QWidget):
         top_bar.setSpacing(6)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("🔍 Buscar en tu música por título, artista o BPM...")
+        self.search_input.setPlaceholderText("Buscar por título o artista...")
         self.search_input.setStyleSheet("""
             QLineEdit {
                 background-color: #12121A;
@@ -2621,6 +2639,7 @@ class DjVirtualBrowser(QWidget):
 
         self.btn_compat_bpm = QPushButton("±4 BPM")
         self.btn_compat_bpm.setCheckable(True)
+        self.btn_compat_bpm.setToolTip("Solo canciones con un ritmo parecido al de la que suena")
         self.btn_compat_bpm.setCursor(Qt.PointingHandCursor)
         self.btn_compat_bpm.setStyleSheet("QPushButton { min-width: 0px; background-color: #1A1A24; color: #AAA; font-size: 10px; font-weight: bold; border: 1px solid #282836; border-radius: 3px; padding: 3px 6px; } QPushButton:checked { background-color: #00D2FF; color: #000; }")
         self.btn_compat_bpm.toggled.connect(self._filter_tracks)
@@ -2636,12 +2655,10 @@ class DjVirtualBrowser(QWidget):
         sources_box = QVBoxLayout()
         sources_box.setSpacing(2)
         sources = [
-            ("library", "📁 Tu Música"),
-            ("downloads", "📥 Descargas"),
-            ("favorites", "⭐ Favoritos"),
-            ("playlists", "📜 Playlists"),
-            ("history", "🕒 Historial"),
-            ("queue", "🔀 Cola DJ"),
+            ("queue", "Lo que viene"),
+            ("library", "Mis descargas"),
+            ("favorites", "Favoritas"),
+            ("playlists", "Mis listas"),
         ]
         self._src_buttons = {}
         for s_id, s_lbl in sources:
@@ -2660,7 +2677,11 @@ class DjVirtualBrowser(QWidget):
                     padding: 4px 8px;
                 }
                 QPushButton:hover { background-color: #1E1E28; color: #FFFFFF; }
+                QPushButton:checked { background-color: #2A2A3A; color: #FFFFFF; border-color: #4A4A60; }
             """)
+            btn.setCheckable(True)
+            btn.setAutoExclusive(True)
+            btn.setChecked(s_id == "queue")
             btn.clicked.connect(lambda _=False, sid=s_id: self._on_source_selected(sid))
             sources_box.addWidget(btn)
             self._src_buttons[s_id] = btn
@@ -2671,6 +2692,9 @@ class DjVirtualBrowser(QWidget):
         self.table = QTableWidget()
         self.table.setColumnCount(7)
         self.table.setHorizontalHeaderLabels(["Título", "Artista", "Álbum", "Duración", "BPM", "Deck A", "Deck B"])
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        for col in (3, 4, 5, 6):
+            self.table.horizontalHeaderItem(col).setTextAlignment(Qt.AlignCenter)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
@@ -2708,29 +2732,58 @@ class DjVirtualBrowser(QWidget):
 
         lay.addLayout(split_lay)
 
+    def _fit_columns(self):
+        """Álbum y duración solo si alguna canción los trae y hay sitio: antes se comían el título."""
+        roomy = self.width() >= 700
+        self.table.setColumnHidden(1, self.width() < 560)
+        self.table.setColumnHidden(2, not (roomy and any(t.get("album") for t in self._shown)))
+        self.table.setColumnHidden(3, not (roomy and any(t.get("duration_str") or t.get("duration_secs") for t in self._shown)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_columns()
+
+    def set_queue(self, tracks: list):
+        """Lo que viene en la sesión. Si se está mirando otra lista, no se quita de la vista."""
+        same = [t.get("local_path") for t in tracks] == [t.get("local_path") for t in self._queue]
+        self._queue = list(tracks)
+        if self._source == "queue" and not (same and self._shown):
+            self.setTracks(self._queue)
+
     def setTracks(self, track_list: list):
         self._tracks = list(track_list or [])
         self._filter_tracks()
 
+    def _bpm(self, item: dict) -> float:
+        """El BPM de una canción: el que traiga o el de su análisis (0 si aún no se sabe)."""
+        found = (getattr(self.parent_window, "_dj_analysis", None) or {}).get(item.get("local_path")) or {}
+        return float(item.get("bpm") or found.get("bpm") or 0.0)
+
     def _filter_tracks(self):
         query = self.search_input.text().strip().lower()
+        playing = getattr(self.parent_window, "current_item_info", None)
+        near = self._bpm(playing) if playing and self.btn_compat_bpm.isChecked() else 0.0
         filtered = []
         for t in self._tracks:
             title = str(t.get("title", "")).lower()
             uploader = str(t.get("uploader", "")).lower()
             if query and (query not in title and query not in uploader):
                 continue
+            if near and not (self._bpm(t) and abs(self._bpm(t) - near) <= 4):
+                continue
             filtered.append(t)
 
+        self._shown = filtered
         self.table.setRowCount(len(filtered))
         for row_idx, item in enumerate(filtered):
             t_item = QTableWidgetItem(item.get("title", "Desconocido"))
             u_item = QTableWidgetItem(item.get("uploader", "---"))
             a_item = QTableWidgetItem(item.get("album", "---"))
-            d_item = QTableWidgetItem(item.get("duration_str", "0:00"))
+            secs = int(item.get("duration_secs") or 0)
+            d_item = QTableWidgetItem(item.get("duration_str") or (f"{secs // 60}:{secs % 60:02d}" if secs else ""))
             d_item.setTextAlignment(Qt.AlignCenter)
 
-            bpm_val = item.get("bpm") or 0.0
+            bpm_val = self._bpm(item)
             bpm_str = f"{bpm_val:.1f}" if bpm_val > 0 else "---"
             b_item = QTableWidgetItem(bpm_str)
             b_item.setTextAlignment(Qt.AlignCenter)
@@ -2741,40 +2794,46 @@ class DjVirtualBrowser(QWidget):
             self.table.setItem(row_idx, 3, d_item)
             self.table.setItem(row_idx, 4, b_item)
 
-            btn_load_a = QPushButton("◀ LOAD A")
+            btn_load_a = QPushButton("Poner en A")
             btn_load_a.setCursor(Qt.PointingHandCursor)
-            btn_load_a.setStyleSheet("QPushButton { min-width: 0px; background-color: #122432; color: #00D2FF; font-size: 9px; font-weight: 900; border: 1px solid #00D2FF; border-radius: 3px; padding: 2px 4px; }")
+            btn_load_a.setStyleSheet("QPushButton { min-width: 0px; background-color: #122432; color: #00D2FF; font-size: 11px; font-weight: 700; border: 1px solid #00D2FF; border-radius: 3px; padding: 2px 8px; }")
             btn_load_a.clicked.connect(lambda _=False, it=item: self.loadDeckRequested.emit("A", it))
             self.table.setCellWidget(row_idx, 5, btn_load_a)
 
-            btn_load_b = QPushButton("LOAD B ▶")
+            btn_load_b = QPushButton("Poner en B")
             btn_load_b.setCursor(Qt.PointingHandCursor)
-            btn_load_b.setStyleSheet("QPushButton { min-width: 0px; background-color: #321218; color: #FF3344; font-size: 9px; font-weight: 900; border: 1px solid #FF3344; border-radius: 3px; padding: 2px 4px; }")
+            btn_load_b.setStyleSheet("QPushButton { min-width: 0px; background-color: #321218; color: #FF3344; font-size: 11px; font-weight: 700; border: 1px solid #FF3344; border-radius: 3px; padding: 2px 8px; }")
             btn_load_b.clicked.connect(lambda _=False, it=item: self.loadDeckRequested.emit("B", it))
             self.table.setCellWidget(row_idx, 6, btn_load_b)
+        self._fit_columns()
+        self.table.doItemsLayout()              # si no, los botones nuevos salen un momento en la esquina
 
     def _on_source_selected(self, source_id: str):
         # Cargar pistas según la fuente seleccionada
         if not self.parent_window:
             return
-        items = []
-        try:
-            if source_id == "library" and hasattr(self.parent_window, "all_music_tracks"):
-                items = self.parent_window.all_music_tracks()
-            elif source_id == "favorites" and hasattr(self.parent_window, "get_favorite_tracks"):
-                items = self.parent_window.get_favorite_tracks()
-            elif source_id == "downloads" and hasattr(self.parent_window, "downloaded_tracks"):
-                items = self.parent_window.downloaded_tracks()
-            elif source_id == "queue" and hasattr(self.parent_window, "batch_queue"):
-                items = list(self.parent_window.batch_queue)
-        except Exception:
-            pass
-        if items:
-            self.setTracks(items)
+        self._source = source_id
+        if source_id == "queue":
+            items = self._queue
+        elif source_id == "library":
+            items = self.parent_window.library_items()
+        else:
+            from services.playlist_service import PlaylistService
+            if source_id == "favorites":
+                items = PlaylistService.get_favorites()
+            else:
+                items = [t for p in PlaylistService.get_playlists().values() for t in p.get("tracks", [])]
+        local, seen = [], set()                 # a la mesa solo se puede llevar lo que está en el equipo, y una vez cada una
+        for t in items:
+            path = t.get("local_path") or ""
+            if path and path not in seen:
+                seen.add(path)
+                local.append(t)
+        self.setTracks(local)
 
     def _on_row_double_clicked(self, index):
         row = index.row()
-        if 0 <= row < len(self._tracks):
-            item = self._tracks[row]
+        if 0 <= row < len(self._shown):
+            item = self._shown[row]
             # Por defecto carga en Deck A si está parado, o en Deck B
             self.loadDeckRequested.emit("A", item)

@@ -140,7 +140,7 @@ class LyricsDialog(QDialog, AmbientBackdrop):
         self.lyrics_layout.setSpacing(10)
         self.scroll_area.setWidget(self.lyrics_container)
         layout.addWidget(self.scroll_area, stretch=1)
-        self.follower = LyricsFollower(self.scroll_area)
+        self.follower = LyricsFollower(self.scroll_area, (header_layout, 1))
 
     def set_color(self, color: QColor, cover=None):
         if color != self.color:

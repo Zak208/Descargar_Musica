@@ -142,6 +142,7 @@ class DownloadsMixin:
             self.batch_completed_count = 0
             self.batch_failed_count = 0
         self.batch_banner.setVisible(True)
+        self.btn_download_batch.setVisible(False)       # ya están en marcha: el botón es para la colección encontrada
         if youtube_gate.blocked():
             self._hold_for_youtube()
             return
@@ -231,6 +232,7 @@ class DownloadsMixin:
             self.batch_queue.append(info)
             self.batch_total += 1
         self.batch_banner.setVisible(True)
+        self.btn_download_batch.setVisible(False)
         self._hold_for_youtube()
 
     @staticmethod

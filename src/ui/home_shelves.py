@@ -376,12 +376,12 @@ class MixTile(QFrame, GlowHover):
         tracks = mix.get("tracks", [])
         total = format_total(sum(int(t.get("duration_secs", 0) or 0) for t in tracks))
         info = f"{len(tracks)} canciones" + (f" · {total}" if total else "")
-        sub = QLabel(f"{names}\n{info}" if names else info)
-        sub.setObjectName("CoverSub")
-        sub.setWordWrap(True)
-        sub.setFixedHeight(50)
-        sub.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        lay.addWidget(sub)
+        for text in (names, info) if names else (info, ""):      # siempre dos líneas: todas las tarjetas miden lo mismo
+            sub = ElidedLabel(text)
+            sub.setObjectName("CoverSub")
+            sub.setToolTip(text)
+            lay.addWidget(sub)
+        lay.addStretch()
 
     def mouseReleaseEvent(self, ev):
         if ev.button() == Qt.LeftButton and self.rect().contains(ev.pos()):

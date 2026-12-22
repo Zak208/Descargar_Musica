@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from config import get_download_dir, get_audio_quality
 from services.youtube_service import DownloadWorker
+from services import youtube_gate
 from services.network_service import is_youtube_block
 from services.playlist_service import PlaylistService
 from ui.styles import accent
@@ -133,6 +134,9 @@ class SongResultCard(QFrame, HoverFader):
 
         self.status_detail_label = DotsLabel("")
         self.status_detail_label.setObjectName("StatusDetail")
+        # un aviso largo no puede ensanchar la fila: sacaba de la pantalla el botón «Descargar» de toda la lista
+        self.status_detail_label.setWordWrap(True)
+        self.status_detail_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.status_detail_label.setVisible(False)
         info_layout.addWidget(self.status_detail_label)
 
@@ -455,7 +459,7 @@ class SongResultCard(QFrame, HoverFader):
                 self.parent_window.hold_blocked_song(self.item_info)
                 self.progress_bar.setVisible(False)
                 self.download_btn.setText(" En espera")
-                self.status_detail_label.setText(friendly_error(result.get('error')))
+                self.status_detail_label.setText(f"En cola: YouTube pide esperar. Se prueba sola a las {youtube_gate.resume_time()}.")
             else:
                 self.download_btn.setEnabled(True)
                 self.download_btn.setText(" Reintentar")

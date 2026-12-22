@@ -3,6 +3,24 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.31.0
+**Ajustes claros, cuenta de YouTube y repaso del aspecto**
+- **Búsqueda**: el aviso de YouTube ya no saca de la pantalla el botón «Descargar» de las canciones.
+- El aviso de cola en pausa ya no muestra un botón «Descargar todo» que no venía a cuento.
+- **Ajustes, rehechos**: ventana más grande, dividida en ocho secciones con menú a la izquierda, letra mayor y textos mucho más cortos.
+- **Cuenta de YouTube** (Ajustes → YouTube): tres pasos para descargar con tu cuenta usando la sesión de tu navegador. No pide la contraseña ni
+  guarda la sesión, y comprueba que existe antes de conectarla. Admite también Opera GX. El panel de descargas lleva ahí si YouTube frena la conexión.
+- Con cuenta, yt-dlp elige el modo de acceso: el que se forzaba no admite iniciar sesión.
+- **Repaso del aspecto de toda la aplicación**, con la ventana ancha y estrecha:
+  - Los títulos largos ya no tapan la portada de los álbumes, y las páginas de lista y de álbum no se salen por la derecha.
+  - La luz de la portada se difumina en vez de verse como un recuadro, y los puntos de las pausas ya no tapan la letra.
+  - Mesa DJ: botones enteros, letra más grande, un plato debajo del otro si no hay ancho, y panel de conexiones legible.
+  - Atajos de cabina en español y solo los que hacen algo. El explorador tiene fuentes que funcionan (lo que viene, descargas, favoritas y listas).
+  - Modo fiesta: los botones no se montan unos sobre otros en ventanas bajas.
+  - Los botones desactivados se ven apagados, y los avisos, la lista vacía, la Ayuda y el Ecualizador se leen mejor.
+- **Auto DJ**: ya no falla al planificar la mezcla si aún no se sabe lo que dura la canción que entra.
+- Prueba nueva: `prueba_aspecto.py` avisa si un texto se corta o algo se sale de la ventana.
+
 ## 1.30.2
 - **Panel de descargas**: los textos y botones ya no se cortan, y el panel crece cuando aparece algo nuevo con él abierto.
 - Una canción frenada por YouTube sale solo en la cola, con su nombre; antes dejaba además una fila roja cuyo «Reintentar» no hacía nada.

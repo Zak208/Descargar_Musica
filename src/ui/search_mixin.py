@@ -12,7 +12,7 @@ from ui.loading import LoadingBlock
 from ui.scrolling import polish_scroll_area
 from ui.song_card import SongResultCard
 from ui.spotify_views import AlbumCard
-from ui.widgets import ReflowGrid
+from ui.widgets import ReflowGrid, StatusLabel
 from ui.pages import Page
 
 FILTERS = (("all", "Todo"), ("tracks", "Canciones"), ("artists", "Artistas"), ("albums", "Álbumes"))
@@ -54,7 +54,7 @@ class SearchMixin:
 
         self.build_search_header(lay)
 
-        self.status_label = QLabel("Escribe un artista, álbum o canción para comenzar")
+        self.status_label = StatusLabel("Escribe un artista, álbum o canción para comenzar")
         self.status_label.setObjectName("StatusDetail")
         self.status_label.setWordWrap(True)          # un mensaje largo no debe ensanchar la ventana
         self.status_label.setStyleSheet("font-size: 15px; font-weight: bold; color: #B3B3B3;")
@@ -85,6 +85,7 @@ class SearchMixin:
         self.results_container = QWidget()
         self.results_layout = QVBoxLayout(self.results_container)
         self.results_layout.setAlignment(Qt.AlignTop)
+        self.results_layout.setContentsMargins(0, 0, 8, 0)
         self.results_layout.setSpacing(14)
         self.scroll_area.setWidget(self.results_container)
         self.scroll_area.verticalScrollBar().valueChanged.connect(self._on_results_scroll)
@@ -225,7 +226,7 @@ class SearchMixin:
                     row.addWidget(self._artist_tile(a))
                 self.results_layout.addWidget(box)
             if res["albums"]:
-                box, row = make_shelf("Álbumes", 262)
+                box, row = make_shelf("Álbumes", 248)
                 for alb in res["albums"]:
                     row.addWidget(self._album_card(alb))
                 self.results_layout.addWidget(box)
@@ -332,6 +333,7 @@ class SearchMixin:
 
         if len(results) > 1:
             self.batch_banner.setVisible(True)
+            self.btn_download_batch.setVisible(True)
             self.batch_banner_label.setText(f"Colección detectada: {len(results)} canciones")
             try:
                 self.btn_download_batch.clicked.disconnect()

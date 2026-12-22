@@ -19,7 +19,8 @@ def estimated_length(text: str) -> int:
 
 
 class LyricsFollower:
-    def __init__(self, scroll_area):
+    def __init__(self, scroll_area, dots_row=None):
+        """`dots_row` = (disposición, posición) donde van los puntos de la pausa: fuera del texto, para no taparlo."""
         self.scroll = scroll_area
         self.lines = []                 # [(ms, LyricLine)]
         self.times = []
@@ -31,6 +32,14 @@ class LyricsFollower:
         curve.setOvershoot(0.7)          # un ligerísimo rebote al llegar
         self._anim.setEasingCurve(curve)
         self.dots = GapDots(scroll_area.viewport())
+        self._floating = dots_row is None
+        if dots_row is not None:
+            row, index = dots_row
+            row.insertWidget(index, self.dots)
+            policy = self.dots.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)            # al salir y esconderse no mueve nada
+            self.dots.setSizePolicy(policy)
+            self.dots.hide()
 
     # ------------------------------------------------------------------ datos
     def set_lines(self, lines: list):
@@ -106,7 +115,8 @@ class LyricsFollower:
         if end - start >= GAP_MIN_MS and ms >= start:
             self.dots.set_progress((ms - start) / (end - start))
             if not self.dots.isVisible():
-                self.dots.move(14, 10)
+                if self._floating:
+                    self.dots.move(14, 10)
                 self.dots.show()
                 self.dots.raise_()
         elif self.dots.isVisible():

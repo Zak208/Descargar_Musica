@@ -42,7 +42,7 @@ class ArtistProfilePage(QWidget):
 
         nav = QHBoxLayout()
         self.btn_back = QPushButton(" Volver")
-        self.btn_back.setIcon(icon("prev.svg"))
+        self.btn_back.setIcon(icon("chevron_left.svg"))
         self.btn_back.setIconSize(QSize(14, 14))
         self.btn_back.setCursor(Qt.PointingHandCursor)
         self.btn_back.clicked.connect(self.back_clicked.emit)
@@ -129,7 +129,7 @@ class ArtistProfilePage(QWidget):
         self.content_layout.addWidget(self.tracks_widget)
 
         # Álbumes
-        self.albums_box, self.albums_layout = make_shelf("Álbumes", 258)
+        self.albums_box, self.albums_layout = make_shelf("Álbumes", 244)
         self.content_layout.addWidget(self.albums_box)
 
         # Los fans también escuchan

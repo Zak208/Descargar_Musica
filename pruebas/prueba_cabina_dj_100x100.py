@@ -341,9 +341,9 @@ def test_cabina_dj_100x100():
     dlg = DjRearPanelDialog(page)
     # Todos los conectores deben ser interactivos y conmutar conexion
     for btn in dlg._connector_buttons.values():
-        old_text = btn.text()
+        old_text = btn.accessibleName()
         btn.click()
-        assert btn.text() != old_text, "Los conectores del panel trasero deben conmutar estado de conexion"
+        assert btn.accessibleName() != old_text, "Los conectores del panel trasero deben conmutar estado de conexion"
 
     # Barra de entorno
     page._on_env_bar_item_triggered("subwoofer", "Subwoofer")

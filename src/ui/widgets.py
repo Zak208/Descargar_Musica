@@ -18,6 +18,14 @@ def _fold(text: str) -> str:
     return "".join(out)
 
 
+class StatusLabel(QLabel):
+    """Mensaje de estado que desaparece cuando está vacío, en vez de dejar un hueco."""
+
+    def setText(self, text: str):
+        super().setText(text)
+        self.setVisible(bool(text))
+
+
 class ElidedLabel(QLabel):
     """QLabel de una sola línea que recorta con '…' en vez de ensanchar su layout.
 

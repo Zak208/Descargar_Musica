@@ -105,6 +105,10 @@ s["cookies_browser"] = "firefox"
 save_settings(s)
 check("en automático no se fuerza ningún cliente y se pueden usar las cookies",
       "extractor_args" not in yt_access_options() and yt_access_options()["cookiesfrombrowser"] == ("firefox",))
+s["yt_client"] = "android_web"
+save_settings(s)
+check("con cookies no se fuerza el cliente android, que no admite sesión", all(
+      "extractor_args" not in yt_access_options(alternate=a) for a in (False, True)))
 s["cookies_browser"] = "navegador-raro"
 save_settings(s)
 check("un navegador desconocido se ignora", "cookiesfrombrowser" not in yt_access_options())
@@ -141,7 +145,7 @@ w.show()
 pump(1.2)
 sd = w.settings_dialog
 check("Ajustes tiene el modo privado, el acceso a YouTube y las listas M3U",
-      sd.chk_private is not None and sd.yt_client_combo.count() == 2 and sd.cookies_combo.count() >= 4
+      sd.chk_private is not None and sd.yt_client_combo.count() == 2 and sd.cookies_combo.itemData(0) == "firefox"
       and "M3U" in sd.btn_export_m3u.text() and "M3U" in sd.btn_import_m3u.text())
 sd.chk_private.setChecked(True)
 pump(0.1)

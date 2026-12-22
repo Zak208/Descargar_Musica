@@ -706,7 +706,9 @@ class MainWindow(QMainWindow, PlaybackMixin, ListsMixin, HomeMixin, SearchMixin,
         self.topbar.search.setFocus()
         self.topbar.search.selectAll()
 
-    def open_settings(self):
+    def open_settings(self, section=None):
+        if isinstance(section, str):                    # el botón del menú manda un «pulsado» que no es una sección
+            self.settings_dialog.show_section(section)
         self.settings_dialog.refresh_download_dir()
         self.settings_dialog.exec()
 

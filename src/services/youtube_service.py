@@ -11,7 +11,7 @@ from services.metadata_service import MetadataService
 from services.timefmt import format_duration
 from services.title_clean import has_junk
 from config import HISTORY_FILE, read_json, get_download_dir, get_audio_quality, get_organize_mode
-from services import deno_service, quality as quality_service, youtube_gate
+from services import deno_service, quality as quality_service, youtube_account, youtube_gate
 from services.network_service import is_network_error, is_youtube_block
 
 logger = logging.getLogger(__name__)
@@ -44,24 +44,21 @@ def _without_client(opts: dict) -> dict:
     return opts if "extractor_args" in opts else {"extractor_args": {}, **opts}
 
 
-BROWSERS = ("chrome", "edge", "firefox", "brave", "opera", "vivaldi")
-
-
 def yt_access_options(alternate: bool = False) -> dict:
     """Cómo se presenta la aplicación ante YouTube. Por defecto usa los clientes «android» y «web», que hasta ahora funcionan
-    bien; en Ajustes → Avanzado se puede dejar que yt-dlp elija solo (si YouTube cambia algo) y usar las cookies de tu
-    navegador (para vídeos con restricción de edad). `alternate=True` prueba justo lo contrario: se usa al reintentar."""
+    bien; en Ajustes → YouTube se puede dejar que yt-dlp elija solo (si YouTube cambia algo) y conectar tu cuenta con la
+    sesión de tu navegador. `alternate=True` prueba justo lo contrario: se usa al reintentar."""
     from config import load_settings
     settings = load_settings()
     auto = settings.get("yt_client", "android_web") == "auto"
     if alternate:
         auto = not auto
     opts = deno_service.ytdlp_options()
-    if not auto:
+    account = youtube_account.ytdlp_spec(settings.get("cookies_browser", ""))
+    if not auto and account is None:        # con tu cuenta elige yt-dlp: el cliente «android» no admite sesión
         opts["extractor_args"] = {"youtube": {"player_client": ["android", "web"]}}
-    browser = settings.get("cookies_browser", "")
-    if browser in BROWSERS:
-        opts["cookiesfrombrowser"] = (browser,)
+    if account:
+        opts["cookiesfrombrowser"] = account
     return opts
 
 

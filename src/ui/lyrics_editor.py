@@ -98,6 +98,7 @@ class LyricsEditorDialog(InlineDialog):
         # ---- lista de líneas
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Tiempo", "Frase"])
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         self.table.setColumnWidth(0, 100)

@@ -69,7 +69,7 @@ class EmptyState(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 20, 0, 20)
         lay.setSpacing(10)
-        lay.setAlignment(Qt.AlignHCenter)
+        self.setMinimumWidth(500)               # con menos, el texto se montaba sobre el dibujo y el consejo salía cortado
         self.art = Illustration(icon_name)
         lay.addWidget(self.art, alignment=Qt.AlignHCenter)
         self.message = QLabel("")

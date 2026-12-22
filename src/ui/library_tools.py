@@ -83,7 +83,6 @@ class DuplicatesDialog(InlineDialog):
     def _show(self, groups: list):
         if not groups:
             self.hint.setText("No hay canciones repetidas. ¡Tu música está en orden!")
-            self.scroll.setVisible(False)
             return
         self.hint.setText(f"Hay {len(groups)} {'canciones' if len(groups) != 1 else 'canción'} repetida{'s' if len(groups) != 1 else ''}. "
                           "Dejamos marcadas las de menor calidad; las enviadas a la papelera se pueden recuperar.")
