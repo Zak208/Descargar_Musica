@@ -3,6 +3,20 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.29.0
+**El Auto DJ estudia cada canción antes de cambiar, y mesa DJ nueva**
+- **Auto DJ**:
+  - Busca los estribillos de cada canción (por su letra con tiempos si ya está en el equipo; si no, por el sonido) y elige el momento con ellos.
+  - Con la letra guardada, no cambia a mitad de un estribillo, no quita la canción cuando empieza otro y no hace entrar a la siguiente con el suyo ya empezado.
+  - No quita una canción antes del 60 % de su duración, y evita partir una frase cantada.
+  - Cada canción se vuelve a analizar una vez (menos de medio segundo por canción).
+- **Mesa DJ**:
+  - Canción que suena a la izquierda, la siguiente a la derecha en espejo y el mezclador en el centro. Cabe entera en una pantalla de 1366 x 768.
+  - Las ondas y los vúmetros salen del sonido de verdad (antes eran un dibujo), con los estribillos y la zona de mezcla marcados.
+  - En el centro se ve el relevo que viene y por qué se ha elegido ese momento. Las portadas giran en los platos.
+  - Los controles de experto están detrás de «Más controles».
+- **Aún por mejorar**: sin letra con tiempos la mejora es pequeña; hay más cambios en seco y algo más de bajones de volumen.
+
 ## 1.28.0
 **Auto DJ rehecho: mezcla más y corta menos. Descargas: avisos claros cuando YouTube bloquea la conexión**
 - **Auto DJ**:

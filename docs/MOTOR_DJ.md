@@ -431,3 +431,65 @@ Medido antes y después con 37 canciones reales (sin oírlo):
 | Cortes por tempo en los que B entra floja | 78 % | 12 % |
 
 Pruebas: `pruebas/prueba_relevo_dj.py`.
+
+### Estudio de la canción: estribillos y momento del cambio (2026-12, activo por defecto)
+
+Hasta la 1.28.0 el momento salía del volumen (la intro y la salida por energía). En estas canciones casi todo suena igual de fuerte, así que
+no veía los estribillos: 28 de cada 100 cambios caían en mitad de uno. Ahora primero se dibuja el mapa de la canción y luego se elige.
+
+**1. El mapa (`song_map`).** `{"chorus": [(inicio, fin)], "voice": [(inicio, fin)], "source": "letra" | "sonido"}`
+
+- Por la **letra con tiempos**, si ya está en el equipo (`lyrics_store.synced_lines`, sin internet): el estribillo es lo que se repite. Da
+  también las frases cantadas.
+- Sin letra, por el **sonido** (`structure`, clave `chorus`): se busca lo que se repite comparando la canción consigo misma por semitonos.
+  Comparado con la letra en 34 canciones: acierta el 81 % de lo que marca y encuentra el 68 % de lo que hay. No da frases cantadas.
+- `structure.VERSION = 2`: cada canción se vuelve a analizar una vez (unos 0,3 s).
+
+**2. La elección (`mix_study.best_plan`).** Prueba cada compás de la segunda mitad de A, mezclas de 16, 8 y 4 compases, varias entradas de B y
+cada compás para el cambio de graves, y se queda con lo más barato. También compara con el mejor corte. Si no se conocen los
+estribillos de ninguna, decide el planificador de antes.
+
+| Lo que cuesta | Peso |
+|---|---|
+| B entra con su estribillo ya empezado (`W_B_LATE`) | 40 |
+| A pierde el mando en mitad de un estribillo (`W_INSIDE`) | 14 |
+| A se va cuando empieza otro estribillo (`W_TEASE`) | 12 |
+| Partir una frase cantada (`W_LINE`) | 7 |
+| Saltarse un estribillo de B / de A (`W_B_MISSED`, `W_UNHEARD`) | 6 / 9 |
+| Irse antes del 70 % de la canción (`W_EARLY`; antes del 60 % no se prueba, `EARLIEST`) | 40 por la parte que falta |
+| Tapar el estribillo de A o de B, por segundo | 2 a 3 |
+| Quedarse sin bajo, por segundo; las dos voces a la vez, por segundo | 2; 1 |
+| Bajón de volumen, por segundo y por lo que falta (`W_FADED`) | 20 |
+| Un corte con tempos compatibles tiene que mejorar la mezcla en más de (`CUT_MARGIN`) | 30 |
+
+Los pesos se buscaron con la mitad de las canciones y se comprobaron con la otra mitad. Si A se apaga antes de tiempo, el motor vuelve a elegir
+el momento (`dj_engine._away_from_silence`) como si la canción acabara donde deja de sonar con fuerza, en vez de solo adelantarlo, que lo
+podía devolver a un estribillo.
+
+**Medido** (sin oírlo). 137 parejas de sesión con la letra como referencia:
+
+| | 1.28.0 | Con letra | Solo con sonido |
+|---|---|---|---|
+| A pierde el mando en pleno estribillo | 28,5 % | 0 % | 22,6 % |
+| La mezcla empieza en un estribillo de A | 38,7 % | 16,1 % | 33,6 % |
+| Estribillo de A tapado más de 4 s | 38,7 % | 2,2 % | 25,5 % |
+| Frase cantada partida | 48,9 % | 17,5 % | 48,2 % |
+| B entra con su estribillo empezado | 5,8 % | 0 % | 5,8 % |
+| Las dos voces a la vez más de 6 s | 39,4 % | 19,7 % | 41,6 % |
+| Cortes | 21,9 % | 28,5 % | 25,5 % |
+
+36 mezclas generadas con el motor: cambios en pleno estribillo, de 12 a 0; mezclas que empiezan en un estribillo, de 15 a 6; B entra con su
+estribillo empezado, de 4 a 0; bajones de más de 6 dB, de 4 a 8 (el peor, de 11,2 a 9,0 dB).
+
+**Lo que falta:** sin letra la mejora es pequeña, hay más cortes y los bajones de volumen han empeorado algo.
+
+Pruebas: `pruebas/prueba_estudio_mezcla.py`.
+
+### La mesa (`ui/dj_page.py`, `ui/dj_deckwave.py`)
+
+- Canción A a la izquierda, B a la derecha en espejo y el mezclador en medio. Las dos ondas fluyen hacia el centro.
+- Las ondas y los vúmetros salen del audio (`WaveStore`: graves, medios y agudos cada 25 ms, en un hilo, unos 0,4 s por canción). Antes eran
+  una fórmula y números al azar.
+- En la onda y en el mapa se ven los estribillos (color del deck) y la zona de mezcla (amarillo). En el centro, el relevo dibujado (`MixCurve`) y el motivo.
+- Bucles, efectos, monitores, entradas y la fila de aparatos están detrás de «Más controles»; siguen funcionando igual.
+- La fase compara las rejillas de compases de las dos, solo mientras suenan a la vez.

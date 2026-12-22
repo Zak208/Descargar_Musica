@@ -5,6 +5,8 @@ se ajusta al de A y el cambio de graves cae en un golpe hacia la mitad.
 Puro (sin Qt ni numpy). Recibe las fichas de canción de `mix_types` (o el análisis de `track_analysis`, con las claves
 en milisegundos) y devuelve un `TransitionPlan`. Cómo decide:
 
+- **Con los estribillos de alguna de las dos** (`song_map`: por la letra con tiempos o por el sonido) decide `mix_study`, que
+  prueba todos los momentos posibles y elige el que no pisa lo mejor de ninguna. Lo que sigue vale cuando no se conocen.
 - **Punto de partida**: el de la fase 8 (`mix_points.plan`): la mezcla empieza al principio del final de A y el cuerpo
   de B debería llegar cuando A se ha ido.
 - **Tempo**: `tempo_ratio_b` = tempo de A / tempo de B, contando la mitad y el doble como el mismo ritmo (70 y 140 BPM se
@@ -38,7 +40,7 @@ en milisegundos) y devuelve un `TransitionPlan`. Cómo decide:
     tenga menos voz solapada. Nunca lleva a un corte."""
 import math
 
-from services import mix_points
+from services import mix_points, mix_study
 from services.mix_types import KIND_BLEND, KIND_CUT, BeatGrid, TransitionPlan
 
 MAX_TEMPO_CHANGE = 0.08         # ±8 %: más allá, el cambio de tempo se nota
@@ -201,6 +203,10 @@ def plan_transition(a: dict, b: dict, bars: int = None) -> TransitionPlan:
         )
     grid_a, grid_b = _grid(a), _grid(b)
     ratio = tempo_ratio(_bpm(a, grid_a), _bpm(b, grid_b))
+    studied = mix_study.best_plan(a, b, grid_a, grid_b, ratio, max(1, int(bars or 16)), _groove_start(b),
+                                  min(base.length_s, mix_points.DEFAULT_MIX_S), MAX_TEMPO_CHANGE)
+    if studied is not None:
+        return studied
     if ratio is None:
         return TransitionPlan(base.a_start_s, base.b_start_s, base.length_s, 1.0, None, base.kind,
                               base.reason + "; sin tempo de las dos: no se iguala el ritmo")
@@ -226,6 +232,19 @@ def plan_transition(a: dict, b: dict, bars: int = None) -> TransitionPlan:
                               f"{base.reason}; no cabe una frase entera: sin cuadrar compases; {tempo_note}")
     return TransitionPlan(phrased[0], phrased[1], phrased[2], round(ratio, 6), phrased[3], KIND_BLEND,
                           f"{phrased[4]}; {tempo_note}")
+
+
+def plan_fade(a: dict, b: dict, a_duration_s: float = None) -> TransitionPlan:
+    """El plan para el fundido de siempre (sin el motor propio: no cuadra compases ni tempos): el de `mix_points` o, si se conocen
+    los estribillos, el momento que elige `mix_study`."""
+    base = mix_points.plan(a, b, a_duration_s)
+    if base.kind == KIND_CUT or not isinstance(a, dict) or not isinstance(b, dict):
+        return base
+    if a_duration_s:
+        a = {**a, "duration_s": a_duration_s}
+    studied = mix_study.best_plan(a, b, None, None, None, 0, _groove_start(b), min(base.length_s, mix_points.DEFAULT_MIX_S),
+                                  MAX_TEMPO_CHANGE)
+    return studied if studied is not None and studied.kind == KIND_BLEND else base
 
 
 def _structure(info):

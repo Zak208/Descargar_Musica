@@ -85,6 +85,16 @@ def format_ms(ms: int) -> str:
     return f"[{int(total // 60):02d}:{total % 60:05.2f}]"
 
 
+def synced_lines(title: str, artist: str, local_path: str = "") -> list:
+    """Las líneas con tiempos [(ms, texto)] de la letra que ya hay en el equipo (guardada o dentro del archivo), sin buscar en
+    internet; [] si no hay letra o no tiene tiempos."""
+    stored = load(key_for(title, artist)) if title else None
+    result = to_result(stored) if stored else None
+    if not (result and result["is_synced"]):
+        result = read_embedded(local_path)
+    return result["synced_lines"] if result and result["is_synced"] else []
+
+
 # --------------------------------------------------------------- copia de internet
 def save_online(key: str, result: dict) -> None:
     """Guarda una copia de la letra encontrada en internet (nunca pisa la del usuario ni la generada)."""

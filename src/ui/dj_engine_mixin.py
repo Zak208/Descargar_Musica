@@ -13,7 +13,7 @@ import os
 from PySide6.QtCore import QTimer, QUrl
 
 from config import get_setting, update_settings
-from services import audio_engine, dj_engine, pcm_loader, track_analysis
+from services import audio_engine, dj_engine, lyrics_store, mix_points, pcm_loader, song_map, track_analysis
 from ui.engine_player import EnginePlayer
 
 logger = logging.getLogger(__name__)
@@ -154,7 +154,19 @@ class DjEngineMixin:
             grid = None                         # la rejilla se calculó con otro tempo: no se fía de ella
         info["beatgrid"] = grid
         info["structure"] = track_analysis.structure_from(info)     # drops, subidas y voz ya leídos (o None)
+        info["song_map"] = self._dj_song_map(path, info)
         return info
+
+    def _dj_song_map(self, path: str, info: dict):
+        """Dónde están los estribillos y las frases cantadas de una canción (`song_map`): por su letra con tiempos si ya está en el
+        equipo y, si no, por el sonido. None si no se sabe."""
+        known = next((t for t in (self.current_item_info, *(self._dj_context or ())) if t and _same_path(t.get("local_path"), path)), {})
+        try:
+            lines = lyrics_store.synced_lines(known.get("title") or "", known.get("uploader") or info.get("artist") or "", path)
+        except Exception as e:                  # una letra rota no debe dejar la sesión sin mezcla
+            logger.warning(f"No se pudo leer la letra de {os.path.basename(path)}: {e}")
+            lines = []
+        return song_map.build(mix_points.seconds(info, "duration"), info["structure"], lines)
 
     def _dj_engine_resolve(self, path: str):
         """La ruta tal como la guarda la ventana (la de la lista de la sesión o la de la canción actual) para la misma canción: Qt la da con

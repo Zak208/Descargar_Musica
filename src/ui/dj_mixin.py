@@ -11,7 +11,7 @@ from PySide6.QtGui import QActionGroup, QDesktopServices
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import QFileDialog, QMenu
 
-from services import dj_planner, dj_service, key_detect, mix_points, tempo
+from services import dj_planner, dj_service, key_detect, mix_planner, tempo
 from services.dj_service import ORDER_RANDOM, ORDER_SMART, SOURCE_ALL, SOURCE_ROOT, DjScanWorker
 from services.mix_types import KIND_CUT
 from services.track_analysis import AnalysisWorker
@@ -692,7 +692,7 @@ class DjMixin:
     # ------------------------------------------------------------ punto de mezcla (fase 8)
     def dj_mix_plan(self):
         """(ruta de la siguiente, `TransitionPlan`) de la mezcla de la que suena con la siguiente, con el punto que sale
-        de su análisis (`mix_points`), o None si no hay sesión DJ, la que suena aún no está analizada o no hay siguiente
+        de su análisis (`mix_planner.plan_fade`), o None si no hay sesión DJ, la que suena aún no está analizada o no hay siguiente
         en el equipo: entonces vale el fundido fijo de los Ajustes, como fuera del modo DJ.
 
         Se calcula una vez por canción (y otra si cambia lo que viene o llega el análisis de alguna de las dos), porque
@@ -709,7 +709,8 @@ class DjMixin:
         if found:
             b_path = (self.peek_next() or {}).get("local_path")
             if b_path and os.path.isfile(b_path):
-                plan = mix_points.plan(found, self._dj_analysis.get(b_path), duration / 1000.0 if duration > 0 else None)
+                plan = mix_planner.plan_fade(self._dj_engine_info(a_path), self._dj_engine_info(b_path),
+                                             duration / 1000.0 if duration > 0 else None)
                 result = (b_path, plan)
                 self.dj_note_mix(a_path, b_path, plan)
         self._dj_mix = (a_path, duration, result)
@@ -750,10 +751,11 @@ class DjMixin:
         elif (mix := self._dj_current_mix()) is not None:      # punto de mezcla según el análisis (el mismo del fundido)
             plan = mix[1]
             if hasattr(page, "hud_detail") and plan.reason:
-                page.hud_detail.setText(plan.reason)
+                page.hud_detail.setText(plan.reason[:1].upper() + plan.reason[1:])
             if plan.kind == KIND_CUT:
-                text = (plan.reason[:1].upper() + plan.reason[1:]) if self.dj_engine_on() and plan.reason else \
-                    "Canción corta: la siguiente entra al terminar, sin mezcla"
+                left = int(plan.a_start_s * 1000) - position_ms
+                text = (f"Cambio en seco en {self.format_time(max(0, left))}" if self.dj_engine_on() and plan.reason else
+                        "Canción corta: la siguiente entra al terminar, sin mezcla")
             else:
                 left = int(plan.a_start_s * 1000) - position_ms
                 text = (f"La mezcla empieza en {self.format_time(left)} · dura {round(plan.length_s)} s" if left > 0

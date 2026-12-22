@@ -192,7 +192,7 @@ class DjJogWheel(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(25)  # 40 fps
         self._timer.timeout.connect(self._rotate_step)
-        self.setMinimumSize(60, 60)
+        self.setMinimumSize(120, 120)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setToolTip(f"{deck_name}: Arrastra para scratch o needle scrub (Modo Vinilo)")
 
@@ -344,7 +344,7 @@ class DjJogWheel(QWidget):
         p.drawEllipse(QPointF(0, 0), vinyl_rad, vinyl_rad)
 
         # 4. Etiqueta central (Center Label)
-        label_rad = max(4.0, vinyl_rad * 0.38)
+        label_rad = max(4.0, vinyl_rad * 0.62)
         p.setPen(QPen(self.accent_color, max(1.0, label_rad * 0.08)))
         p.setBrush(QColor(28, 28, 35))
         p.drawEllipse(QPointF(0, 0), label_rad, label_rad)
@@ -369,7 +369,7 @@ class DjJogWheel(QWidget):
 
         # 5. Marcador de aguja / aguja blanca de rotación
         p.setPen(QPen(QColor(255, 255, 255, 240), max(1.5, radius * 0.04), Qt.SolidLine, Qt.RoundCap))
-        p.drawLine(QPointF(label_rad * 0.9, 0), QPointF(vinyl_rad * 0.96, 0))
+        p.drawLine(QPointF(vinyl_rad * 0.80, 0), QPointF(vinyl_rad * 0.96, 0))
 
         # Eje central (Spindle)
         spindle_rad = max(2.0, min(5.0, label_rad * 0.22))
@@ -903,6 +903,8 @@ class DjHotCuePads(QWidget):
             c = self._pad_colors[i]
             btn.setStyleSheet(f"""
                 QPushButton {{
+                    min-width: 0px;
+                    padding: 0px;
                     background-color: #161620;
                     color: {c};
                     font-size: 10px;
@@ -915,7 +917,7 @@ class DjHotCuePads(QWidget):
             """)
             btn.clicked.connect(lambda _=False, idx=i: self._on_pad_clicked(idx))
             self._pad_buttons.append(btn)
-            pads_grid.addWidget(btn, i // 3, i % 3)
+            pads_grid.addWidget(btn, 0, i)
         lay.addLayout(pads_grid)
         self._update_mode_ui()
 
@@ -2027,6 +2029,7 @@ class DjOverviewWaveform(QWidget):
         self._pos_ms = 0
         self._dur_ms = 1
         self._cue_ms = 0
+        self._curve, self._chorus, self._mix = (), (), None
         self.setFixedHeight(int(height))
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -2042,6 +2045,12 @@ class DjOverviewWaveform(QWidget):
     def setTrack(self, title: str, dur_ms: int):
         self._dur_ms = max(1, int(dur_ms))
         self.update()
+
+    def setSong(self, curve=(), chorus=(), mix=None):
+        """La forma real de la canción: su energía (0 a 1, un valor por segundo), sus estribillos y la zona de mezcla, en segundos."""
+        if (curve, chorus, mix) != (self._curve, self._chorus, self._mix):
+            self._curve, self._chorus, self._mix = curve or (), chorus or (), mix
+            self.update()
 
     def setProgress(self, pos_ms: int, dur_ms: int, cue_ms: int = 0):
         self._pos_ms = max(0, int(pos_ms))
@@ -2068,15 +2077,25 @@ class DjOverviewWaveform(QWidget):
         painter.setPen(QPen(QColor("#20202E"), 1))
         painter.drawRect(0, 0, w - 1, h - 1)
 
-        # Forma de onda sintética estilizada a lo largo de la canción
+        # Estribillos y zona de mezcla, detrás de la onda
+        total_s = self._dur_ms / 1000.0
+        for spans, tint_color, alpha in ((self._chorus, self.color, 60), ((self._mix,) if self._mix else (), QColor("#FFC400"), 120)):
+            for start, end in spans:
+                tint = QColor(tint_color)
+                tint.setAlpha(alpha)
+                x0 = max(0.0, start / total_s) * w
+                painter.fillRect(QRectF(x0, 0, max(2.0, min(1.0, end / total_s) * w - x0), h), tint)
+
+        # Energía real de la canción (sin analizar todavía: una línea baja y pareja)
         painter.setPen(Qt.NoPen)
         bar_w = 3
         num_bars = max(10, w // (bar_w + 1))
         for i in range(num_bars):
             bx = i * (bar_w + 1)
-            # Altura pseudo-aleatoria pero determinista según el tiempo de la canción
-            phase = (i / float(num_bars)) * 18.0
-            height_ratio = 0.3 + 0.45 * abs(math.sin(phase) * math.cos(phase * 0.4))
+            height_ratio = 0.12
+            if self._curve:
+                value = self._curve[min(len(self._curve) - 1, int(i / float(num_bars) * len(self._curve)))]
+                height_ratio = max(0.08, value) ** 2.5             # de 0 a 1 son 30 dB: así se ven las diferencias
             bh = max(3, int(height_ratio * (h - 4)))
             by = (h - bh) // 2
 
@@ -2115,6 +2134,7 @@ class DjPhaseMeter(QWidget):
         self._offset_ms = 0.0
         self._beat_interval_ms = 500.0
         self._is_aligned = False
+        self._idle = False
         self.setFixedHeight(22)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Haz clic para sincronizar y juntar la fase al golpe exacto")
@@ -2122,8 +2142,14 @@ class DjPhaseMeter(QWidget):
     def setPhaseOffset(self, offset_ms: float, beat_interval_ms: float = 500.0):
         self._offset_ms = float(offset_ms)
         self._beat_interval_ms = max(50.0, float(beat_interval_ms))
+        self._idle = False
         # Se considera alineado si está a menos de 20 ms de diferencia
         self._is_aligned = abs(self._offset_ms) <= 20.0
+        self.update()
+
+    def setIdle(self):
+        """Solo suena una canción (o no hay rejilla de compases): no hay nada que comparar."""
+        self._idle = True
         self.update()
 
     def mousePressEvent(self, event):
@@ -2150,6 +2176,12 @@ class DjPhaseMeter(QWidget):
             sx = mid_x + step * (w * 0.75)
             painter.drawLine(int(sx), 3, int(sx), h - 3)
 
+        if self._idle:
+            painter.setFont(QFont("Segoe UI", 7, QFont.Bold))
+            painter.setPen(QColor("#6F7382"))
+            painter.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, "FASE")
+            return
+
         # Línea central de referencia (Blanca)
         painter.setPen(QPen(QColor("#FFFFFF"), 2))
         painter.drawLine(int(mid_x), 0, int(mid_x), h)
@@ -2167,9 +2199,10 @@ class DjPhaseMeter(QWidget):
                 QPointF(mid_x - 6, h - 2), QPointF(mid_x + 6, h - 2),
                 QPointF(mid_x, 3)
             ])
-            painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+            painter.setFont(QFont("Segoe UI", 7, QFont.Bold))
             painter.setPen(QColor("#00FF66"))
-            painter.drawText(QRectF(0, 2, w, h - 4), Qt.AlignCenter, "● BEATS ALINEADOS (0 ms)")
+            painter.drawText(QRectF(4, 2, mid_x - 12, h - 4), Qt.AlignLeft | Qt.AlignVCenter, "CUADRA")
+            painter.drawText(QRectF(mid_x + 8, 2, mid_x - 12, h - 4), Qt.AlignRight | Qt.AlignVCenter, f"{self._offset_ms:+.0f} ms")
         else:
             # Puntero activo indicando desfase
             p_color = QColor("#FF3344" if norm_offset > 0 else "#00D2FF")
@@ -2441,7 +2474,7 @@ class DjMasterWaveformDisplay(QFrame):
         btn_nudge_back.clicked.connect(lambda: self.nudgeRequested.emit("B", -20))
         center_tools.addWidget(btn_nudge_back)
 
-        self.btn_juntar = QPushButton("🔗 JUNTAR BEATS")
+        self.btn_juntar = QPushButton("JUNTAR BEATS")
         self.btn_juntar.setCursor(Qt.PointingHandCursor)
         self.btn_juntar.setToolTip("Sincroniza y alinea automáticamente los bombos de ambas canciones al milisegundo exacto.")
         self.btn_juntar.setStyleSheet("""
@@ -2451,10 +2484,9 @@ class DjMasterWaveformDisplay(QFrame):
                 color: #00FF66;
                 font-weight: 900;
                 font-size: 10px;
-                letter-spacing: 0.5px;
-                border: 1.5px solid #00FF66;
+                border: 1px solid #00FF66;
                 border-radius: 4px;
-                padding: 4px 10px;
+                padding: 5px 4px;
             }
             QPushButton:hover { background-color: #244C36; }
             QPushButton:pressed { background-color: #00FF66; color: #000; }

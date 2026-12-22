@@ -168,7 +168,7 @@ fine = True
 for name, sig in odd.items():
     try:
         r = structure.analyse(sig, GRID, SR)
-        fine = fine and isinstance(r, dict) and set(r) == {"energy", "bass", "events", "vocal", "sections"}
+        fine = fine and isinstance(r, dict) and set(r) == {"energy", "bass", "events", "vocal", "sections", "chorus"}
         structure.vocal_activity(sig, SR)
     except Exception as e:
         print(f"     {name}: {type(e).__name__}: {e}", flush=True)

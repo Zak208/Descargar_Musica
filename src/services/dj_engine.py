@@ -102,7 +102,7 @@ import queue as _queue
 import threading
 import time
 
-from services import dj_dsp, dj_fx, loops, mix_planner, mix_points, transition_scorer, transition_types
+from services import dj_dsp, dj_fx, loops, mix_planner, mix_points, song_map, transition_scorer, transition_types
 from services.mix_types import KIND_CUT, SAMPLE_RATE, BeatGrid, TransitionPlan
 
 log = logging.getLogger(__name__)
@@ -973,7 +973,7 @@ class EngineSession:
                                   f"corte limpio al llegar al tope de {_max_minutes()} min que se carga de cada canción "
                                   "(el resto de la que suena no se carga)")
         if plan.kind != KIND_CUT and plan.length_s > 0:
-            plan = self._before_silence(a, plan, grid_a)
+            plan = self._away_from_silence(a, info_a, info_b, plan, grid_a)
         verdict = None
         if plan.kind != KIND_CUT and plan.length_s > 0 and self.audio_check:
             verdict = transition_scorer.score_plan(info_a, info_b, plan)
@@ -1016,11 +1016,28 @@ class EngineSession:
         pair.loop_bars = extra
         pair.plan = dataclasses.replace(pair.plan, reason=f"{pair.plan.reason}; {why}")
 
+    def _away_from_silence(self, a, info_a, info_b, plan, grid_a):
+        """El plan sin tramos en que A ya esté apagada. Si se conocen los estribillos no basta con adelantar la mezcla (podría caer
+        en uno): se vuelve a elegir el momento como si A acabara donde deja de sonar con fuerza."""
+        full = mix_points.seconds(info_a, "duration")
+        if not full or not (song_map.of(info_a) or song_map.of(info_b)):
+            return self._before_silence(a, plan, grid_a)
+        found = plan
+        for _ in range(2):                                      # el momento nuevo puede dar con otro tramo flojo: se mira otra vez
+            faded = self._sound_end(a, found) if found.kind != KIND_CUT and found.length_s > 0 else None
+            if faded is None:
+                break
+            end = faded[0] / SAMPLE_RATE
+            outro = max(0.0, (mix_points.seconds(info_a, "outro") or 0.0) - (full - end))
+            found = mix_planner.plan_transition(dict(info_a, duration_s=end, full_s=full, outro_s=outro), info_b, self.bars)
+        else:
+            found = self._before_silence(a, found, grid_a) if found.kind != KIND_CUT and found.length_s > 0 else found
+        return found if found is plan else dataclasses.replace(
+            found, reason=f"{found.reason}; antes de que la que suena decaiga de volumen")
+
     @staticmethod
-    def _before_silence(a, plan, grid_a):
-        """Si A se queda en silencio digital o decae en volumen dentro de la mezcla,
-        la mezcla se adelanta (compases enteros con rejilla) para que acabe donde A aún suena con fuerza: si no,
-        la mitad de la mezcla sería B entrando sola y floja sobre una canción apagada o en silencio (bajón de ritmo)."""
+    def _sound_end(a, plan):
+        """(muestra donde A deja de sonar con fuerza dentro de la mezcla, si es porque decae y no por silencio), o None si aguanta."""
         sr = SAMPLE_RATE
         a_mix, n = round(plan.a_start_s * sr), round(plan.length_s * sr)
         end = min(a_mix + n, a.frames)
@@ -1033,8 +1050,20 @@ class EngineSession:
         candidates = [p for p in (last_digital, fading, gone) if p is not None]
         last = min(candidates) if candidates else None
         if last is None or end - last < int(SILENCE_SHIFT_MIN_S * sr):
+            return None
+        return last, last in (fading, gone)
+
+    @classmethod
+    def _before_silence(cls, a, plan, grid_a):
+        """Si A se queda en silencio digital o decae en volumen dentro de la mezcla,
+        la mezcla se adelanta (compases enteros con rejilla) para que acabe donde A aún suena con fuerza: si no,
+        la mitad de la mezcla sería B entrando sola y floja sobre una canción apagada o en silencio (bajón de ritmo)."""
+        sr = SAMPLE_RATE
+        found = cls._sound_end(a, plan)
+        if found is None:
             return plan
-        need = (end - last) / sr
+        last, decays = found
+        need = (min(round(plan.a_start_s * sr) + round(plan.length_s * sr), a.frames) - last) / sr
         low = max(0.0, a.frames / sr / 2.0)
         shift = need
         if grid_a is not None:                                  # frases de 8 compases si cabe, si no de 4, si no compases
@@ -1045,7 +1074,7 @@ class EngineSession:
         start = plan.a_start_s - shift
         if start < low:
             return plan
-        reason_desc = "la que suena decae de volumen" if last in (fading, gone) else "la que suena acaba en silencio"
+        reason_desc = "la que suena decae de volumen" if decays else "la que suena acaba en silencio"
         return dataclasses.replace(plan, a_start_s=round(start, 3),
                                    reason=f"{plan.reason}; adelantada {mix_points.fmt_seconds(shift)}: {reason_desc}")
 
