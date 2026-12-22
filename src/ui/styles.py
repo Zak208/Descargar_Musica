@@ -529,7 +529,7 @@ QPushButton#DownloadBtn, QPushButton#DownloadedBtn {
     border-radius: 18px;
     min-height: 36px;
     max-height: 36px;
-    padding: 0px 16px;
+    padding: 0px 10px;
     font-size: 13px;
 }
 QPushButton#PreviewBtn:hover {

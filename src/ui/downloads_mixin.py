@@ -4,7 +4,7 @@ import logging
 from PySide6.QtCore import QTimer
 
 from config import get_download_dir, get_audio_quality, get_parallel_downloads
-from services import pending_downloads, quality as quality_service, storage_service, youtube_gate
+from services import free_music, pending_downloads, quality as quality_service, storage_service, youtube_gate
 from services.network_service import is_network_error, is_youtube_block
 from services.playlist_service import PlaylistService
 from services.youtube_service import DownloadWorker
@@ -143,8 +143,9 @@ class DownloadsMixin:
             self.batch_failed_count = 0
         self.batch_banner.setVisible(True)
         self.btn_download_batch.setVisible(False)       # ya están en marcha: el botón es para la colección encontrada
-        if youtube_gate.blocked():
+        if youtube_gate.blocked() and not all(free_music.is_free(i) for i in self.batch_queue):
             self._hold_for_youtube()
+            self._fill_batch_workers()                  # la música libre no espera a YouTube
             return
         self.batch_paused = self.batch_blocked = False
         self.batch_banner_label.setText(f"Descargando {self.batch_total} canciones...")
@@ -154,8 +155,10 @@ class DownloadsMixin:
     def _fill_batch_workers(self):
         """Pone en marcha tantas descargas como permita el límite del equipo (y la pausa)."""
         self.max_parallel_workers = 1 if youtube_gate.on_trial() else get_parallel_downloads()
-        while self.batch_queue and not self.batch_paused and len(self._batch_workers) < self.max_parallel_workers:
-            item = self.batch_queue.pop(0)
+        while len(self._batch_workers) < self.max_parallel_workers:
+            item = self._next_in_queue()
+            if item is None:
+                break
             worker = DownloadWorker(item, str(get_download_dir()), get_audio_quality())
             self._batch_workers.append(worker)
             self.downloads.track(worker, item)
@@ -166,6 +169,15 @@ class DownloadsMixin:
             self._announce_batch_end()
             self.refresh_sidebar_library()
         self._refresh_queue_controls()
+
+    def _next_in_queue(self) -> dict | None:
+        """Saca la siguiente canción que se puede bajar. En la pausa por YouTube siguen saliendo las de música libre."""
+        if self.batch_paused and not self.batch_blocked:
+            return None
+        for i, item in enumerate(self.batch_queue):
+            if not self.batch_blocked or free_music.is_free(item):
+                return self.batch_queue.pop(i)
+        return None
 
     def _announce_batch_end(self):
         """Resumen al terminar la cola, contando solo lo que de verdad se descargó."""
@@ -197,14 +209,17 @@ class DownloadsMixin:
     def _hold_for_youtube(self, announce: bool = True):
         """Deja la cola guardada (aunque se cierre la aplicación) y se retomará sola cuando pase la espera."""
         self.batch_paused = self.batch_blocked = True
-        self.queue_download(self.batch_queue)
-        when = youtube_gate.resume_time()
+        self.queue_download([i for i in self.batch_queue if not free_music.is_free(i)])
         if announce:
-            self.notify(f"YouTube ha limitado tu conexión. No tienes que hacer nada: se volverá a probar sola a las {when}.")
-        self.batch_banner_label.setText(
-            f"En pausa: YouTube ha limitado tu conexión · se vuelve a probar a las {when}")
+            self.notify("YouTube ha limitado tu conexión. No tienes que hacer nada: "
+                        f"se volverá a probar sola a las {youtube_gate.resume_time()}.")
+        self._show_hold()
         self._youtube_timer.start(self._youtube_wait_ms())
         self._refresh_queue_controls()
+
+    def _show_hold(self):
+        self.batch_banner_label.setText(
+            f"En pausa: YouTube ha limitado tu conexión · se vuelve a probar a las {youtube_gate.resume_time()}")
 
     @staticmethod
     def _youtube_wait_ms() -> int:
@@ -246,7 +261,7 @@ class DownloadsMixin:
         if not result.get("success") and is_youtube_block(result.get("error")):
             self._pause_blocked(worker)
             return
-        if result.get("success"):
+        if result.get("success") and not free_music.is_free(worker.item_info):      # la música libre no dice nada de YouTube
             youtube_gate.note_ok()
         self._settle_pending(result, worker.item_info)
         self.batch_completed_count += 1
@@ -257,6 +272,9 @@ class DownloadsMixin:
         paused = " (en pausa)" if self.batch_paused and self.batch_queue else ""
         self.batch_banner_label.setText(f"Descargando… {self.batch_completed_count} de {self.batch_total}{paused}")
         self._fill_batch_workers()   # la biblioteca se actualiza una sola vez, al terminar el lote
+        if self.batch_blocked and self.batch_queue and not self._batch_workers:     # solo quedan las que esperan a YouTube
+            self._show_hold()
+            self.refresh_sidebar_library()
 
     # ---- pausar, reanudar y cancelar la cola
     def pause_batch(self):
@@ -301,7 +319,7 @@ class DownloadsMixin:
 
     def quick_download(self, info: dict, on_done=None, start_pos=None):
         """Descarga una canción directamente (sin pasar por la lista de resultados). Sin conexión queda pendiente."""
-        if youtube_gate.blocked() and not self.is_offline():        # no se llama a YouTube: queda en la cola
+        if youtube_gate.blocked() and not self.is_offline() and not free_music.is_free(info):    # no se llama a YouTube: queda en la cola
             self._queue_held(info)
             if on_done is not None:
                 on_done({"success": False, "queued": True})

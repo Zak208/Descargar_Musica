@@ -9,7 +9,7 @@ MAX_PENDING = 500
 logger = logging.getLogger(__name__)
 
 _KEEP = ("id", "title", "uploader", "album", "url", "thumbnail", "duration_secs", "duration_str",
-         "album_bundle", "album_artist", "year")
+         "album_bundle", "album_artist", "year", "license")
 
 
 def _key(info: dict) -> str:

@@ -118,7 +118,10 @@ class SongResultCard(QFrame, HoverFader):
         self.title_label.set_marquee(True)
         info_layout.addWidget(self.title_label)
 
-        self.artist_label = ElidedLabel(self.item_info.get('uploader', 'Artista'))
+        artist = self.item_info.get('uploader', 'Artista')
+        if self.item_info.get('license') and not self.list_mode:       # música libre: el disco y la licencia, a la vista
+            artist = " · ".join(t for t in (artist, self.item_info.get('album'), self.item_info['license']) if t)
+        self.artist_label = ElidedLabel(artist)
         self.artist_label.setObjectName("ArtistName")
         info_layout.addWidget(self.artist_label)
         query = getattr(self.parent_window, "_q", "") if not self.item_info.get("local_path") else ""

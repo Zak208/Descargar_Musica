@@ -2,7 +2,7 @@ import os
 from services import http
 import logging
 from pathlib import Path
-from mutagen.id3 import ID3, TIT2, TPE1, TALB, APIC, ID3NoHeaderError
+from mutagen.id3 import ID3, TIT2, TPE1, TALB, APIC, COMM, ID3NoHeaderError
 from mutagen.mp4 import MP4, MP4Cover
 from mutagen.flac import FLAC, Picture
 
@@ -11,7 +11,8 @@ logger = logging.getLogger(__name__)
 
 class MetadataService:
     @staticmethod
-    def embed_metadata(mp3_path: str, title: str, artist: str, album: str = "", thumbnail_url: str = None) -> bool:
+    def embed_metadata(mp3_path: str, title: str, artist: str, album: str = "", thumbnail_url: str = None,
+                       comment: str = "") -> bool:
         """Incrusta título, artista, álbum y carátula en archivos MP3, M4A o FLAC."""
         try:
             audio_path = Path(mp3_path)
@@ -43,6 +44,9 @@ class MetadataService:
                     tags["TPE1"] = TPE1(encoding=3, text=artist)
                 if album:
                     tags["TALB"] = TALB(encoding=3, text=album)
+                if comment:
+                    tags.delall("COMM")
+                    tags.add(COMM(encoding=3, lang="spa", desc="", text=comment))
 
                 if image_data:
                     tags["APIC"] = APIC(
@@ -63,6 +67,8 @@ class MetadataService:
                     audio["\xa9ART"] = [artist]
                 if album:
                     audio["\xa9alb"] = [album]
+                if comment:
+                    audio["\xa9cmt"] = [comment]
                 if image_data:
                     cov_fmt = MP4Cover.FORMAT_PNG if mime_type == "image/png" else MP4Cover.FORMAT_JPEG
                     audio["covr"] = [MP4Cover(image_data, imageformat=cov_fmt)]
@@ -77,6 +83,8 @@ class MetadataService:
                     audio["artist"] = [artist]
                 if album:
                     audio["album"] = [album]
+                if comment:
+                    audio["comment"] = [comment]
                 if image_data:
                     pic = Picture()
                     pic.data = image_data

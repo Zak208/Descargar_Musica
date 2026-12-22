@@ -1,6 +1,6 @@
 # Descargador de Música
 
-**Versión actual: 1.31.0** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
+**Versión actual: 1.32.0** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
 
 Aplicación de escritorio para **Windows** que combina un reproductor con aspecto de Spotify y un descargador de música:
 buscas una canción, un artista o un álbum, escuchas un adelanto y la descargas a tu equipo en MP3, M4A, FLAC o WAV,
@@ -38,6 +38,8 @@ informática. **Tu música descargada y tus listas funcionan también sin intern
 **Buscar y descargar**
 - Buscador único en la barra superior: canciones, artistas y álbumes (con filtros *Todo / Canciones / Artistas / Álbumes*).
   Al llegar al final de los resultados se cargan más automáticamente.
+- **Música libre**: pestaña con canciones gratis y legales de artistas independientes (Internet Archive, licencias Creative Commons
+  o dominio público). Se busca por nombre o estilo y no depende de YouTube. La música de discográficas no suele estar.
 - También acepta enlaces de YouTube (canción o lista) y de Spotify (canción, álbum o lista): de Spotify solo se leen
   los títulos de su página pública y el audio se busca en YouTube; no se usa la API oficial ni ninguna cuenta.
   Puedes **pegar un enlace con Ctrl+V** en cualquier sitio o **soltarlo sobre la ventana**.
@@ -277,6 +279,7 @@ Dentro de `src/`:
 services/                  lógica sin interfaz
     catalog_service.py       búsqueda en iTunes (artistas, álbumes, canciones)
     youtube_service.py       búsqueda, adelanto y descarga con yt-dlp (versiones, comprobación y reintentos)
+    free_music.py            música libre de Internet Archive (búsqueda, licencias y orden)
     youtube_gate.py          ritmo entre descargas y pausa cuando YouTube frena la conexión
     deno_service.py          descarga y comprueba Deno (lo usa yt-dlp)
     ytdlp_loader.py          carga de yt-dlp bajo demanda y su actualización
@@ -346,7 +349,7 @@ desde el código (la variable `DESCARGADOR_DATA_DIR` lo cambia; las pruebas la u
 | `app_descargas.log` | registro de avisos y errores |
 
 La aplicación **no usa cuentas, claves ni telemetría**. Lo único que sale de tu equipo son las búsquedas y peticiones a
-los servicios públicos que usa (iTunes, Deezer, LRCLIB, lyrics.ovh, YouTube mediante yt-dlp, la página pública de
+los servicios públicos que usa (iTunes, Deezer, LRCLIB, lyrics.ovh, Internet Archive, YouTube mediante yt-dlp, la página pública de
 Spotify si pegas un enlace suyo, y GitHub para avisar de versiones nuevas y descargar FFmpeg, Deno o yt-dlp; y, solo si
 aceptas generar letras, el reconocedor de voz desde GitHub y Hugging Face, con comprobación de huella SHA-256).
 Las estadísticas («lo más escuchado») se calculan y quedan en tu equipo. `app_data/` y los registros están excluidos
@@ -383,6 +386,7 @@ python pruebas/prueba_comodidad.py     # deshacer, papelera, arrastrar y soltar,
 python pruebas/prueba_reproductor.py   # volumen igualado, temporizador, velocidad, tramo, fundido, control multimedia
 python pruebas/prueba_biblioteca.py    # repetidas, etiquetas, listas automáticas, selección múltiple, reordenar
 python pruebas/prueba_descargas.py     # versión correcta, reintentos, carpetas, cola con pausa, espacio, actualización de yt-dlp
+python pruebas/prueba_musica_libre.py  # música libre: licencias, descarga sin YouTube, cola mezclada y pestaña
 python pruebas/prueba_sincronizar.py   # tiempos de la letra (con una sincronización real si hay reconocedor de voz)
 python pruebas/prueba_letras.py        # letras: artista, propias/generadas, estados de las frases
 python pruebas/prueba_filas.py         # filas estilo Spotify, menú, panel «En reproducción», ecualizador

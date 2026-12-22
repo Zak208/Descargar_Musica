@@ -11,7 +11,7 @@ from services.metadata_service import MetadataService
 from services.timefmt import format_duration
 from services.title_clean import has_junk
 from config import HISTORY_FILE, read_json, get_download_dir, get_audio_quality, get_organize_mode
-from services import deno_service, quality as quality_service, youtube_account, youtube_gate
+from services import deno_service, free_music, quality as quality_service, youtube_account, youtube_gate
 from services.network_service import is_network_error, is_youtube_block
 
 logger = logging.getLogger(__name__)
@@ -296,6 +296,10 @@ class PreviewAudioWorker(QThread):
 
     def run(self):
         self.loading.emit()
+        if free_music.is_free(self.url):        # música libre: se oye entera y directamente, sin YouTube
+            if not self.is_cancelled:
+                self.ready.emit(self.url)
+            return
         import hashlib
         import requests
         from services import http
@@ -515,7 +519,7 @@ class DownloadWorker(QThread):
         try:
             self._run()
         except Exception as e:
-            if is_youtube_block(e):
+            if is_youtube_block(e) and not free_music.is_free(self.item_info):
                 youtube_gate.note_block()
             logger.error(f"Error preparando la descarga de {self.item_info.get('url')}: {e}")
             self.finished_signal.emit({
@@ -528,6 +532,7 @@ class DownloadWorker(QThread):
 
     def _run(self):
         url = self.item_info['url']
+        free = free_music.is_free(url)      # no pasa por YouTube: ni espera su pausa ni usa tu cuenta
         video_id = self.item_info['id']
         title = self.item_info['title']
         artist = self.item_info['uploader']
@@ -554,7 +559,7 @@ class DownloadWorker(QThread):
             'no_warnings': True,
             'keepvideo': False,
             'noplaylist': True,
-            **yt_access_options(),
+            **({} if free else yt_access_options()),
             'progress_hooks': [self._on_progress],
             'postprocessors': postprocessors,
             'socket_timeout': 20,
@@ -563,7 +568,8 @@ class DownloadWorker(QThread):
         if ffmpeg_path:
             ydl_opts['ffmpeg_location'] = os.path.dirname(ffmpeg_path) if ffmpeg_path.endswith('.exe') else ffmpeg_path
 
-        youtube_gate.check()                # con la conexión frenada ni siquiera se busca
+        if not free:
+            youtube_gate.check()            # con la conexión frenada ni siquiera se busca
         candidates = self._candidates(url, expected)
         last_error = "No se pudo descargar."
         fallback = None                     # (ruta, motivo) de la versión «menos mala» si ninguna cumple
@@ -573,7 +579,8 @@ class DownloadWorker(QThread):
             for attempt, candidate in enumerate(candidates[:self.MAX_ATTEMPTS], 1):
                 if self.is_cancelled:
                     raise RuntimeError("Descarga cancelada por el usuario")
-                youtube_gate.wait_turn(lambda: self.is_cancelled)
+                if not free:
+                    youtube_gate.wait_turn(lambda: self.is_cancelled)
                 if self.is_cancelled:
                     raise RuntimeError("Descarga cancelada por el usuario")
                 try:
@@ -583,7 +590,8 @@ class DownloadWorker(QThread):
                         if info and 'entries' in info and info['entries']:
                             info = info['entries'][0]
                         downloaded_file = ydl.prepare_filename(info)
-                    youtube_gate.note_ok()
+                    if not free:
+                        youtube_gate.note_ok()
                     produced = os.path.splitext(downloaded_file)[0] + f".{final_ext}"
                 except Exception as e:
                     last_error = str(e)
@@ -628,7 +636,8 @@ class DownloadWorker(QThread):
             # Incrustar metadatos (portada, artista, título y álbum)
             if os.path.exists(final_file):
                 MetadataService.embed_metadata(
-                    mp3_path=final_file, title=title, artist=artist, album=album_val, thumbnail_url=thumbnail)
+                    mp3_path=final_file, title=title, artist=artist, album=album_val, thumbnail_url=thumbnail,
+                    comment=free_music.credit(self.item_info) if free else "")
                 self._embed_lyrics(final_file, title, artist)
                 save_to_history(video_id, f"{artist} - {title}", final_file)
 
@@ -643,8 +652,12 @@ class DownloadWorker(QThread):
             })
 
         except Exception as e:
+            error = str(e)
             if is_youtube_block(e):
-                youtube_gate.note_block()
+                if free:                    # el servidor de música libre está saturado: YouTube no tiene nada que ver
+                    error = free_music.BUSY
+                else:
+                    youtube_gate.note_block()
             logger.error(f"Error descargando {url}: {e}")
             if fallback and os.path.isfile(fallback[0]):
                 try:
@@ -656,7 +669,7 @@ class DownloadWorker(QThread):
                 'video_id': video_id,
                 'title': title,
                 'mp3_path': None,
-                'error': str(e)
+                'error': error
             })
 
     @staticmethod

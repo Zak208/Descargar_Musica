@@ -3,6 +3,16 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.32.0
+**Música libre: canciones gratis y legales sin YouTube**
+- **Música libre**, pestaña nueva en la búsqueda: canciones gratis y legales de artistas independientes (Internet Archive, licencias
+  Creative Commons o dominio público). Se buscan por nombre o por estilo, se escuchan enteras y se descargan sin cuenta y sin YouTube.
+- La música libre no espera la pausa de YouTube: en una cola mezclada baja ella y el resto sigue esperando.
+- El archivo guarda dentro el autor, la licencia y la página de origen.
+- Si YouTube frena la conexión, la búsqueda avisa de que existe esta alternativa.
+- El botón «Ya descargada» ya no se corta por la derecha.
+- Prueba nueva: `prueba_musica_libre.py`.
+
 ## 1.31.0
 **Ajustes claros, cuenta de YouTube y repaso del aspecto**
 - **Búsqueda**: el aviso de YouTube ya no saca de la pantalla el botón «Descargar» de las canciones.

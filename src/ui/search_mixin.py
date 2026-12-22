@@ -2,9 +2,11 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QHBoxLayout, QVBoxLayout, QPushButton, QWidget, QFrame, QScrollArea
 
+from services import free_music, youtube_gate
 from services.catalog_service import CatalogSearchWorker
 from services.spotify_service import is_spotify_url
 from services.youtube_service import SearchWorker, is_youtube_url
+from ui.common import _ACTIVE_THREADS
 from ui.friendly import friendly_error
 from ui.home_shelves import ArtistTile, make_shelf
 from ui.controls import TabStrip
@@ -15,7 +17,8 @@ from ui.spotify_views import AlbumCard
 from ui.widgets import ReflowGrid, StatusLabel
 from ui.pages import Page
 
-FILTERS = (("all", "Todo"), ("tracks", "Canciones"), ("artists", "Artistas"), ("albums", "Álbumes"))
+FILTERS = (("all", "Todo"), ("tracks", "Canciones"), ("artists", "Artistas"), ("albums", "Álbumes"),
+           ("free", "Música libre"))
 CATEGORY_FOR_FILTER = {"all": "tracks", "tracks": "tracks", "artists": "artists", "albums": "albums"}
 MAX_TRACKS = 150
 MAX_GRID = 60
@@ -43,6 +46,9 @@ class SearchMixin:
         self._direct_mode = False
         self._artists_target = None
         self._albums_target = None
+        self._free_worker = None
+        self._free_query = ""
+        self._free_tracks = None        # None = todavía no se ha buscado
 
     # ------------------------------------------------------------------ interfaz
     def build_results_page(self):
@@ -131,6 +137,7 @@ class SearchMixin:
         if not query:
             self.notify("Escribe qué canción o artista quieres buscar.")
             return
+        self._cancel_free()
         if self.is_offline():
             if is_youtube_url(query) or is_spotify_url(query):
                 self.notify("Para descargar desde un enlace necesitas conexión. Pega el enlace cuando vuelva internet.")
@@ -155,6 +162,7 @@ class SearchMixin:
 
         if is_youtube_url(query) or is_spotify_url(query):
             self._direct_mode = True
+            self._mark_filter("all")               # un enlace no es del catálogo libre
             for chip in self.search_chips.values():
                 chip.setVisible(False)
             self._run_direct(query)
@@ -162,6 +170,9 @@ class SearchMixin:
             self._direct_mode = False
             for chip in self.search_chips.values():
                 chip.setVisible(True)
+            if self._filter == "free":
+                self.show_free_music(query)
+                return
             self._start_catalog(initial=True)
 
     def _run_direct(self, query: str):
@@ -178,7 +189,7 @@ class SearchMixin:
         worker.start()
 
     def _on_catalog_results(self, results: dict, initial: bool, worker):
-        if worker is not self._catalog_worker or getattr(worker, "is_cancelled", False):
+        if worker is not self._catalog_worker or getattr(worker, "is_cancelled", False) or self._filter == "free":
             return
         self.search_loading.setVisible(False)
         self.more_loading.setVisible(False)
@@ -199,10 +210,27 @@ class SearchMixin:
         QTimer.singleShot(250, self._maybe_load_more)
 
     # -------------------------------------------------------------- mostrar
-    def set_search_filter(self, key: str):
+    def _mark_filter(self, key: str):
         self._filter = key
         for k, chip in self.search_chips.items():
             chip.setChecked(k == key)
+
+    def set_search_filter(self, key: str):
+        was_free = self._filter == "free"
+        self._mark_filter(key)
+        if key == "free":
+            if not was_free:
+                for worker in (self._catalog_worker, self._direct_worker):
+                    if worker is not None and worker.isRunning():
+                        worker.is_cancelled = True
+                self._loading_more = False
+                self.more_loading.setVisible(False)
+                self.show_free_music(self._q)
+            return
+        self._cancel_free()
+        if was_free and (self._direct_mode or not any(self._res.values())):
+            self.perform_search(self._q)            # la búsqueda normal no llegó a terminar
+            return
         if self._direct_mode:
             return
         self._render_results()
@@ -218,6 +246,9 @@ class SearchMixin:
         res, f = self._res, self._filter
         total = sum(len(v) for v in res.values())
         self.status_label.setText("" if total else "No hemos encontrado nada. Prueba con otras palabras o pega un enlace.")
+
+        if total and f in ("all", "tracks") and youtube_gate.blocked():
+            self.status_label.setText("YouTube no deja descargar ahora. En «Música libre» hay canciones gratis que sí se pueden bajar.")
 
         if f == "all":
             if res["artists"]:
@@ -255,6 +286,68 @@ class SearchMixin:
         if f != "all" and not res[CATEGORY_FOR_FILTER[f]]:
             self.status_label.setText("No hay resultados en esta categoría.")
 
+    # -------------------------------------------------------- música libre
+    def _cancel_free(self):
+        if self._free_worker is not None:
+            self._free_worker.is_cancelled = True
+            self._free_worker = None
+
+    def show_free_music(self, query: str):
+        """Canciones gratuitas y legales de Internet Archive: no dependen de YouTube."""
+        self._cancel_free()
+        if self._free_tracks is not None and self._free_query == query:
+            self.search_loading.setVisible(False)
+            self._render_free()
+            return
+        self._free_query, self._free_tracks = query, None
+        self.clear_results_container()
+        self.status_label.setText("")
+        self.search_loading.set_text(f"Buscando música libre de «{query}»...")
+        self.search_loading.setVisible(True)
+        worker = self._free_worker = free_music.FreeMusicWorker(query)
+        _ACTIVE_THREADS.add(worker)
+        worker.finished.connect(lambda w=worker: _ACTIVE_THREADS.discard(w))
+        worker.results_ready.connect(lambda tracks, w=worker: self._on_free_results(w, tracks))
+        worker.error_occurred.connect(lambda err, w=worker: self._on_free_results(w, None, err))
+        worker.start()
+
+    def _on_free_results(self, worker, tracks, error: str = ""):
+        if worker is not self._free_worker or self._filter != "free":
+            return
+        self._free_worker = None
+        self.search_loading.setVisible(False)
+        self._free_tracks = tracks
+        self._render_free(error)
+
+    def _render_free(self, error: str = ""):
+        self.clear_results_container()
+        note = QLabel("Artistas independientes que dejan descargar su música gratis (Internet Archive). No depende de YouTube.")
+        note.setObjectName("SectionSubtitle")
+        note.setWordWrap(True)
+        self.results_layout.addWidget(note)
+        styles = ReflowGrid(112)
+        for name, _words in free_music.GENRES:
+            chip = QPushButton(name)
+            chip.setObjectName("TabBtn")
+            chip.setCheckable(True)
+            chip.setChecked(free_music.fold(name) == free_music.fold(self._free_query))
+            chip.setCursor(Qt.PointingHandCursor)
+            chip.clicked.connect(lambda _=False, n=name: self.show_free_music(n))
+            styles.add(chip)
+        self.results_layout.addWidget(styles)
+        tracks = self._free_tracks or []
+        if error:
+            self.status_label.setText(friendly_error(error))
+        elif not tracks:
+            self.status_label.setText(f"No hay música libre de «{self._free_query}». Los artistas de discográfica no suelen estar: "
+                                      "prueba con un estilo.")
+        else:
+            n = len(tracks)
+            self.status_label.setText(f"Música libre de «{self._free_query}»: {n} {'canción' if n == 1 else 'canciones'}")
+        for t in tracks:
+            self.results_layout.addWidget(SongResultCard(t, parent_window=self))
+        self.scroll_area.verticalScrollBar().setValue(0)
+
     def _artist_tile(self, artist: dict):
         tile = ArtistTile(artist)
         tile.clicked.connect(self.open_artist_by_name)
@@ -271,7 +364,7 @@ class SearchMixin:
             self._maybe_load_more()
 
     def _maybe_load_more(self):
-        if self._direct_mode or self._loading_more or not self._q or self.stacked_widget.currentIndex() != Page.RESULTS:
+        if self._filter == "free" or self._direct_mode or self._loading_more or not self._q or self.stacked_widget.currentIndex() != Page.RESULTS:
             return
         cat = CATEGORY_FOR_FILTER[self._filter]
         if cat in self._exhausted:
@@ -322,6 +415,8 @@ class SearchMixin:
 
     # ------------------------------------------------------------- enlaces
     def display_direct_results(self, results: list):
+        if self._filter == "free":              # se cambió de pestaña mientras tanto
+            return
         self.search_loading.setVisible(False)
         if not results:
             self.status_label.setText("No hemos encontrado nada. Prueba con otras palabras o pega un enlace.")
@@ -345,6 +440,8 @@ class SearchMixin:
             self.results_layout.addWidget(SongResultCard(item, parent_window=self))
 
     def handle_search_error(self, err_msg: str):
+        if self._filter == "free":
+            return
         self.search_loading.setVisible(False)
         self.more_loading.setVisible(False)
         self._loading_more = False

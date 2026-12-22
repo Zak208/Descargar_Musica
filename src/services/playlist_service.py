@@ -28,6 +28,8 @@ def _new_item(track_info: dict, track_id: str, added_at: str) -> dict:
         "url": track_info.get("url", f"ytsearch1:{track_info.get('uploader', '')} {track_info.get('title', '')}"),
         "added_at": added_at,
     }
+    if track_info.get("license"):          # música libre: se conserva para citar al autor
+        item["license"] = track_info["license"]
     if track_info.get("local_path"):
         item["local_path"] = track_info["local_path"]
         item["already_downloaded"] = True

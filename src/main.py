@@ -133,7 +133,7 @@ def selftest() -> int:
                      "services.camelot", "services.mix_types", "services.mix_points", "services.mix_planner", "services.mix_study", "services.song_map",
                      "services.beatgrid", "ui.dj_deckwave",
                      "services.dj_dsp", "services.pcm_loader", "services.deck_gain", "services.audio_engine", "services.dj_engine",
-                     "services.dj_cuts", "services.youtube_gate", "services.deno_service", "services.youtube_account", "services.overlap",
+                     "services.dj_cuts", "services.youtube_gate", "services.deno_service", "services.youtube_account", "services.free_music", "services.overlap",
                      "ui.engine_player", "ui.dj_engine_mixin"):
             importlib.import_module(name)
         check("módulos de las animaciones y de la pantalla completa", True)
