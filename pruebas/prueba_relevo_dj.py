@@ -84,6 +84,37 @@ check(f"en el audio, solo el bajo de A antes del cambio y solo el de B después 
       f"{tone(after, 60):.3f}/{tone(after, 90):.2f})", tone(before, 60) > 0.38 and tone(before, 90) < 0.01
       and tone(after, 90) > 0.38 and tone(after, 60) < 0.01)
 
+# ---- relevo ajustado a lo que suena de verdad en cada banda ------------------------------------------------------------------------
+BARS = [2.0 * k for k in range(9)]
+
+
+def capas(low, mid, high):
+    """Una canción de 16 s con un tono de 80 Hz, uno de 800 y uno de 6000, cada uno sonando solo entre (desde, hasta) segundos."""
+    x = sum(0.2 * np.sin(2 * np.pi * f * t) * ((t >= lo) & (t < hi)) for f, (lo, hi) in ((80, low), (800, mid), (6000, high)))
+    return np.stack([x] * 2, axis=1).astype(np.float32)
+
+
+TODO = (0, 16)
+fit = dj_dsp.eq_fit(capas(TODO, TODO, TODO), capas(TODO, TODO, TODO), plan, bars=BARS)
+check(f"si las dos canciones están enteras, el relevo es el del plan ({fit})",
+      fit["low"] == fit["mid"] == 10.0 and fit["high"][0] == 0.0)
+fit = dj_dsp.eq_fit(capas(TODO, TODO, TODO), capas(TODO, TODO, (12, 16)), plan, bars=BARS)
+check(f"B no tiene agudos hasta 12 s: los de A no se van antes ({fit['high']})", fit["high"][0] >= 8.0)
+mix = dj_dsp.render_eq_swap(capas(TODO, TODO, TODO), capas(TODO, TODO, (12, 16)), plan, fit=fit)
+fixed = dj_dsp.render_eq_swap(capas(TODO, TODO, TODO), capas(TODO, TODO, (12, 16)), plan)
+check(f"y a los 9 s se siguen oyendo ({tone(mix[9 * SR:10 * SR], 6000):.2f}; con los momentos fijos, "
+      f"{tone(fixed[9 * SR:10 * SR], 6000):.2f})", tone(mix[9 * SR:10 * SR], 6000) > 0.15 and tone(fixed[9 * SR:10 * SR], 6000) < 0.01)
+fit = dj_dsp.eq_fit(capas((0, 4), TODO, TODO), capas(TODO, TODO, TODO), plan, bars=BARS)
+check(f"A se queda sin bajo a los 4 s: B lo toma en ese compás ({fit['low']} s)", abs(fit["low"] - 4.0) < 0.01)
+fit = dj_dsp.eq_fit(capas(TODO, TODO, TODO), capas((14, 16), TODO, TODO), plan, bars=BARS)
+check(f"B no tiene bajo hasta 14 s: A lo mantiene hasta ese compás ({fit['low']} s)", abs(fit["low"] - 14.0) < 0.01)
+fit = dj_dsp.eq_fit(capas(TODO, (0, 5), TODO), capas(TODO, TODO, TODO), plan, bars=BARS)
+check(f"los medios se adelantan un compás como mucho ({fit['mid']} s)", abs(fit["mid"] - 8.0) < 0.01)
+sub, voz = (np.stack([0.3 * np.sin(2 * np.pi * f * t[:3 * SR])] * 2, axis=1).astype(np.float32) for f in (45, 1500))
+check(f"mismo RMS, distinto oído: 45 Hz suena más de 3 dB por debajo de 1500 Hz "
+      f"({dj_dsp.ear_level(sub):.1f} y {dj_dsp.ear_level(voz):.1f} LUFS)", dj_dsp.ear_level(sub) < dj_dsp.ear_level(voz) - 3.0)
+check("nivel percibido de un silencio: None", dj_dsp.ear_level(np.zeros((SR, 2), np.float32)) is None)
+
 # ---- volumen estimado de una canción sin medir ---------------------------------------------------------------------------------
 rng = np.random.default_rng(3)
 noise = rng.standard_normal((30 * SR, 2)).astype(np.float32) * 0.1

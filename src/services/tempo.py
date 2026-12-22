@@ -79,6 +79,11 @@ def estimate_bpm_with_confidence(data: bytes) -> tuple:
     return (top_bpm if confidence >= MIN_CONFIDENCE else None), confidence
 
 
+def same_pulse(bpm_a, bpm_b, tolerance: float = 0.02) -> bool:
+    """¿Son el mismo pulso, contando la mitad y el doble como iguales? (False también si falta alguno)"""
+    return bool(bpm_a and bpm_b) and min(abs(bpm_a * k / bpm_b - 1.0) for k in (0.5, 1.0, 2.0)) <= tolerance
+
+
 def remember(path: str, data: bytes):
     """Calcula (si hace falta) y recuerda el tempo de esa canción. Devuelve el tempo o None."""
     if path in _cache:

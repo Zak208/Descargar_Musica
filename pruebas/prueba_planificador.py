@@ -198,6 +198,29 @@ repes = [repetidos(dp.plan(dominada_real(s), rng=random.Random(s))) for s in ran
 check(f"14 de 22 del mismo artista: repite lo justo ({sum(repes) / 20:.1f} veces de media; el mínimo posible es 5 y antes eran 8)",
       sum(repes) / 20 <= 7.0)
 
+# lo que el puntuador del motor descartaría (y cambiaría por un corte) se sabe antes de planificar, y el orden lo evita
+from services import transition_scorer  # noqa: E402
+from services.mix_types import BeatGrid, TransitionPlan  # noqa: E402
+
+r = random.Random(12)
+fichas = [{"bpm": r.uniform(88, 104), "tone": r.choice(TONES), "tone_conf": r.uniform(0.4, 0.9), "energy": r.random(), "loudness_db": -8.0,
+           "duration_s": 180.0, "artist": f"a{i % 9}", "beatgrid": BeatGrid(0.5, 95.0, 4, 0, r.uniform(0.4, 0.8)) if i % 5 else None}
+          for i in range(40)]
+con_rejilla = [dp.track_from(i, f) for i, f in enumerate(fichas)]
+
+
+def descartada(x, y):
+    plan = TransitionPlan(120.0, 5.0, 9.0, mix_planner.tempo_ratio(x.bpm, y.bpm), 4.0, "blend", "")
+    return transition_scorer.score_plan(fichas[x.ref], fichas[y.ref], plan)["verdict"] == "descartar"
+
+
+mezclables = [(x, y) for x in con_rejilla for y in con_rejilla if x is not y and dp.mixable(x.bpm, y.bpm)]
+check(f"se sabe qué mezclas descartará el puntuador ({sum(descartada(x, y) for x, y in mezclables)} de {len(mezclables)}) sin planificarlas",
+      all((dp.pair_note(x, y)["verdict"] == "descartar") == descartada(x, y) for x, y in mezclables))
+malas = [sum(descartada(x, y) for x, y in zip(o, o[1:]) if dp.mixable(x.bpm, y.bpm))
+         for o in (dp.plan(con_rejilla, rng=random.Random(s)) for s in range(5))]
+check(f"y el orden las evita ({malas} en 5 sesiones de 40 canciones)", sum(malas) <= 5)
+
 # sin datos
 vacias =[T(i, None, None, 0.0, None, "", "") for i in range(30)]
 check("sin ningún dato de las canciones, sale igualmente completo", sorted(t.ref for t in dp.plan(vacias)) == list(range(30)))

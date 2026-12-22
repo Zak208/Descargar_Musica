@@ -6,6 +6,7 @@ El tempo, la intro y el final salen de la envolvente que ya se guarda para el vi
 0,1 s), así que no se vuelve a escuchar el audio si la canción ya sonó alguna vez; el tono, la energía y la rejilla de golpes sí
 necesitan decodificar la canción (una sola vez para los cuatro). Se calcula una vez por canción, en segundo plano, y se guarda en el
 índice de tu música; solo se repite si el archivo cambia (o si sube VERSION)."""
+import json
 import logging
 import os
 from functools import lru_cache
@@ -18,7 +19,7 @@ from services.mix_types import BeatGrid
 
 logger = logging.getLogger(__name__)
 
-VERSION = 2                     # súbela si cambia el cálculo del tempo, la intro o el final (el tono pendiente se reintenta solo)
+VERSION = 3                     # súbela si cambia el cálculo del tempo, la intro o el final (el tono pendiente se reintenta solo)
 SMOOTH_FRAMES = 20              # 2 s: la energía se suaviza para que un golpe suelto no cuente como «empieza la canción»
 BODY_SHARE = 0.6                # la intro termina cuando la energía llega al 60 % de la del cuerpo de la canción
 PAUSE_MS = 150                  # respiro entre canción y canción para las demás tareas pesadas
@@ -70,7 +71,8 @@ def analyze_envelope(data: bytes, genre: str = "") -> dict:
 
 
 FIELDS = ("bpm", "confidence", "energy", "intro_ms", "outro_ms", "duration_ms", "tone", "tone_conf", "genre", "artist",
-          "loudness_db", "brightness_hz", "flux", "beat_first_s", "beat_bpm", "beat_downbeat", "beat_conf", "structure")
+          "loudness_db", "brightness_hz", "flux", "beat_first_s", "beat_bpm", "beat_downbeat", "beat_conf", "beat_sides",
+          "structure")
 MIN_GRID_CONFIDENCE = 0.4       # por debajo, la rejilla de golpes no es de fiar: el planificador mezcla sin cuadrar compases
 
 
@@ -126,6 +128,15 @@ def grid_from(result: dict):
                         float(result["beat_conf"]))
     except (TypeError, ValueError):
         return None
+
+
+def sides_from(result: dict) -> dict:
+    """Las rejillas del principio ("in") y del final ("out") de una canción que cambia de tempo (`beatgrid.sides`); {} si no cambia."""
+    try:
+        return {side: BeatGrid(float(first), float(bpm), 4, int(down), float(conf))
+                for side, (first, bpm, down, conf) in json.loads(result.get("beat_sides") or "{}").items()}
+    except (TypeError, ValueError, AttributeError):
+        return {}
 
 
 def save(path: str, result: dict) -> None:
@@ -220,11 +231,17 @@ def _add_beatgrid(samples, result: dict) -> None:
     except Exception as e:                    # fallaría igual cada vez: se apunta como intentado
         logger.warning(f"No se pudo calcular la rejilla de golpes: {e}")
         grid = None
+    good = grid if grid is not None and grid.confidence >= MIN_GRID_CONFIDENCE else None
+    result["beat_sides"] = json.dumps({side: [round(g.first_beat_s, 4), g.bpm, g.downbeat_offset, g.confidence]
+                                       for side, g in beatgrid.sides(samples, good).items()})
     if grid is None:
         result["beat_conf"] = 0.0
         return
     result.update({"beat_first_s": grid.first_beat_s, "beat_bpm": grid.bpm, "beat_downbeat": grid.downbeat_offset,
                    "beat_conf": grid.confidence})
+    # el tempo de la envolvente (una lectura cada 0,1 s) se confunde a veces por 3:4, 3:2 o 5:8: manda el de la rejilla
+    if not tempo.same_pulse(result.get("bpm"), grid.bpm):
+        result["bpm"] = tempo.fold_for_genre(round(grid.bpm, 1), result.get("genre", ""))
 
 
 class AnalysisWorker(QThread):

@@ -3,6 +3,18 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.30.0
+**El Auto DJ mezcla con el ritmo bien medido**
+- **Auto DJ**:
+  - Corrige el tempo de canciones que se leía mal (81 en vez de 108, por ejemplo): antes sonaban dos ritmos a la vez.
+  - Si una canción cambia de tempo a mitad, usa el del final para salir de ella y el del principio para entrar.
+  - Ordena la sesión pensando en qué mezcla saldrá de verdad: menos cortes en seco por tempos que no casan.
+  - Los cortes caen en el golpe, y si la canción se acaba sola se la deja terminar.
+  - Evita que canten las dos a la vez y que la canción nueva entre por una parte sin bajo ni batería.
+  - Iguala el volumen según lo que se oye, y cruza graves, medios y agudos donde cada canción los tiene.
+  - Cada canción se vuelve a analizar una vez.
+- **Aún por mejorar**: casi todas las mezclas son relevos rápidos, y en algunas la nueva entra con su estribillo ya empezado.
+
 ## 1.29.0
 **El Auto DJ estudia cada canción antes de cambiar, y mesa DJ nueva**
 - **Auto DJ**:

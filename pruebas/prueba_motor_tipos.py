@@ -51,7 +51,7 @@ for name, songs, want, want_plan, forced in CASES:
     sess = r.sess
     with sess._lock:
         pair = sess._pair
-        a_mix, b_body_after = pair.a_mix, pair.b_body
+        a_mix, b_body_after, fit = pair.a_mix, pair.b_body, pair.check.get("fit")
     ratio = float(plan.tempo_ratio_b or 1.0)
     A, B = r.gained("A"), r.gained("B")
     full_b = r.fake.full("B")
@@ -72,6 +72,10 @@ for name, songs, want, want_plan, forced in CASES:
             bpart = r.fake("B", tempo_ratio=ratio, start_s=plan.b_start_s, duration_s=plan.length_s * ratio)
             bpart *= np.float32(gb)
         x, tail = T.render_typed_parts(A[a_mix:a_mix + n], bpart, plan, kind, bpm=120.0)
+        if fit is not None:                                     # relevo ajustado a lo que suena en cada banda
+            x = dj_dsp.render_eq_swap(A[a_mix:a_mix + n], bpart, plan, kind == T.TYPE_EQ_QUICK, fit=fit)
+        check(f"{name}: el relevo se ajusta al audio solo en las mezclas por bandas ({fit})",
+              (fit is not None) == (kind == T.TYPE_BLEND or kind in T.EQ_TYPES))
         mix_at = a_mix
         split = n // 2 if kind in (T.TYPE_BLEND, T.TYPE_FILTER) else T._cut_point(plan, n, SR)
     check(f"{name}: la mezcla mide exactamente lo que dice el plan ({len(x)} muestras) y la cola es "

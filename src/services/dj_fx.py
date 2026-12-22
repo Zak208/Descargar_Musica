@@ -642,7 +642,7 @@ def washout_reverb(audio, decay_s: float = 3.5, mix_start: float = 0.0, mix_end:
         mix_env[:n] = np.linspace(mix_start, mix_end, n)
 
     out = np.zeros((total, 2), dtype=np.float64)
-    out[:n] = x
+    out[:n] = x_filtered * np.sqrt(1.0 - mix_env[:n] ** 2)[:, None]    # la seca, con su barrido, cede lo que gana la reverberación
     out += wet * mix_env[:, None]
 
     if tail_n:

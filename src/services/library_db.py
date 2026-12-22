@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS analysis (
     beat_bpm REAL,
     beat_downbeat INTEGER,
     beat_conf REAL,
+    beat_sides TEXT,
     structure TEXT
 );
 CREATE TABLE IF NOT EXISTS transition_votes (
@@ -103,7 +104,7 @@ def _migrate(con) -> None:
     for name, definition in (("tone", "TEXT"), ("tone_conf", "REAL DEFAULT 0"), ("genre", "TEXT"), ("artist", "TEXT"),
                              ("loudness_db", "REAL"), ("brightness_hz", "REAL"), ("flux", "REAL"),
                              ("beat_first_s", "REAL"), ("beat_bpm", "REAL"), ("beat_downbeat", "INTEGER"), ("beat_conf", "REAL"),
-                             ("structure", "TEXT")):
+                             ("beat_sides", "TEXT"), ("structure", "TEXT")):
         if name not in analysis_cols:
             con.execute(f"ALTER TABLE analysis ADD COLUMN {name} {definition}")
     # v2: tabla transition_votes (votos de las transiciones del DJ). Se crea con el SCHEMA de arriba (IF NOT EXISTS), así que

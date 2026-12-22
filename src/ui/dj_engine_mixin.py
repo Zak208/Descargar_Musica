@@ -153,6 +153,7 @@ class DjEngineMixin:
         if manual and grid is not None and not _same_tempo(bpm, grid.bpm):
             grid = None                         # la rejilla se calculó con otro tempo: no se fía de ella
         info["beatgrid"] = grid
+        info["grid_sides"] = {} if manual else track_analysis.sides_from(info)       # si cambia de tempo: cómo empieza y cómo acaba
         info["structure"] = track_analysis.structure_from(info)     # drops, subidas y voz ya leídos (o None)
         info["song_map"] = self._dj_song_map(path, info)
         return info

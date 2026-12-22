@@ -4,20 +4,22 @@ Cómo se calcula (una vez por canción, a partir del audio mono de 11.025 Hz que
   1. Curva de novedad (onsets): transformada de Fourier por tramos de 46 ms cada 11,6 ms. Se suman las subidas del
      espectro (con el volumen comprimido en logaritmo, así que cuenta igual un golpe flojo que uno fuerte) en tres bandas
      (graves, medios y agudos), cada una a su escala, y se les quita lo que ya sonaba un momento antes.
-  2. Tempo grueso: transformada de Fourier de esa curva (un «peine» de pulsos con armónicos). Con el tempo que ya dio el
-     análisis (`bpm_hint`) se afina alrededor de él; su doble, su mitad y el que saldría sin pista solo se prueban si en el
-     de la pista no hay pulso (las octavas y los 3:2 no se pueden decidir por la señal: un hi-hat a contratiempo es un pulso
-     tan bueno como el bombo). Sin pista se toma el único tempo de la ventana de 78 a 156 (cada tempo tiene un solo sitio).
+  2. Tempo grueso: transformada de Fourier de esa curva (un «peine» de pulsos con su doble, su cuádruple y su mitad). Con el
+     tempo que ya dio el análisis (`bpm_hint`) se afina alrededor de él; su doble y su mitad solo se prueban si en el de la
+     pista no hay pulso (la octava no se puede decidir por la señal). Si otro tempo que no es de esa familia encaja mucho
+     mejor (la pista venía a 3:4, 3:2 o 5:8 del pulso), va delante. Sin pista, el mejor tempo llevado a la ventana de 78 a 156.
   3. Camino de golpes: programación dinámica sobre la curva de novedad (cada golpe elige el anterior a un periodo, con una
      multa por apartarse). Aguanta un tempo que deriva un poco, una parada y una introducción sin golpes: el primer golpe es
      el primero con una tanda de golpes seguidos detrás (un efecto suelto no vale).
-  4. Tempo exacto: recta (mínimos cuadrados con pesos y descartando atípicos) sobre los golpes encontrados. El primer golpe
-     sale de esa recta, o del ajuste de los primeros golpes si el tempo no es constante.
+  4. Tempo exacto: si es constante (las semicorcheas de toda la canción caen en fase), el que más novedad pone en fase,
+     redondeado a medio BPM si casa igual de bien, y los golpes en esa línea. Si no, recta (mínimos cuadrados con pesos y
+     descartando atípicos) sobre los golpes encontrados, y el primer golpe del ajuste de los primeros.
   5. Golpe fuerte del compás: de cada 4 golpes, el que más acentúa los graves (por tramos de 8 compases, para que una parte
      muy fuerte no decida sola), más un voto por cada cambio claro del bajo (principio de parte o de frase, que cae en un
      compás) en el golpe en que ocurre.
   6. Confianza: lo que destacan los golpes sobre el resto de fases del periodo (si no hay pulso, se parecen) y la fracción de
-     golpes encontrados, algo rebajada si el golpe fuerte del compás no está claro. Por debajo de 0,15 no hay rejilla.
+     golpes encontrados, algo rebajada si el golpe fuerte del compás no está claro. Un ritmo sincopado baja lo primero: con
+     tempo constante y golpes de sobra cuenta un mínimo. Por debajo de 0,15 no hay rejilla.
 
 numpy se carga solo cuando hace falta (comparte la carga de `key_detect`) y es opcional: sin él, o sin pulso claro,
 devuelve None (la aplicación funciona igual, sin rejilla).
@@ -25,6 +27,7 @@ devuelve None (la aplicación funciona igual, sin rejilla).
 Limitaciones conocidas: la rejilla es de tempo fijo (con un tempo que deriva, la rejilla acierta cerca del principio y se
 va separando); siempre compases de 4 golpes; el golpe fuerte del compás es una estimación (el patrón de acentos de algunos
 géneros, como el dembow, no marca el 1 con claridad) y la octava del tempo (95 u 190) la decide la pista del análisis."""
+import dataclasses
 import logging
 
 from services import key_detect
@@ -44,14 +47,26 @@ LOCAL_MEAN_S = 0.5                     # lo que ya sonaba: media móvil de este 
 MIN_SECONDS = 20                       # con menos música no hay rejilla fiable
 MIN_BPM, MAX_BPM = 60.0, 210.0
 WINDOW_BPM = (78.0, 156.0)             # sin pista, el tempo se lleva a esta ventana (el doble de ancha: un solo sitio posible)
-HARMONICS = (1.0, 0.7, 0.5)            # peso de cada armónico del pulso en el tempo grueso
+HARMONICS = ((1.0, 1.0), (2.0, 0.7), (4.0, 0.5), (0.5, 0.35))    # (múltiplo del pulso, peso) en el tempo grueso: solo dobles y
+                                       # mitades, que es como se divide un compás de 4 (con el triple, 81 pasa por 108 y 129 por 86)
+HINT_SHARE = 0.75                      # la pista vale si su familia (ella, su doble o su mitad) llega a esta parte del mejor tempo
+STEADY_RANGE, STEADY_STEPS = 0.006, 121    # el tempo exacto se busca así de cerca del de la recta, con estos pasos
+STEADY_COHERENCE = 0.9                 # el tempo es constante si las semicorcheas de todos los tramos caen en fase (1 = todas)...
+STEADY_BEATS = 32                      # ...con tramos de estos golpes
+STEADY_PROOF, STEADY_TRUST = 192, 0.6  # con tantos golpes en fase el pulso está probado: el destaque de los golpes (que baja con un ritmo
+                                       # sincopado, no con una rejilla mala) cuenta al menos esto en la confianza
+STEADY_TOL_S = 0.035                   # con tempo constante, un golpe más lejos que esto de su línea no es ese golpe
+SIDE_SHARE, SIDE_CONFIDENCE = 0.4, 0.5  # `sides`: qué parte de la canción se mira en cada punta, y la confianza que se le pide
+SIDE_CHANGE = (0.012, 0.12)            # y cuánto puede cambiar el tempo: menos es error de medida; más, otra lectura del mismo ritmo (3:4, 3:2)
 HINT_RANGE = 0.05                      # el tempo se busca a menos de este margen de la pista (y de su mitad y su doble)
 DRIFT_RANGE = 0.05                     # cada intervalo entre golpes puede apartarse así del periodo
 TIGHTNESS = 3000.0                     # multa por apartarse del periodo (cuanto más, más rígida la cadena)
 HIT_SHARE = 0.35                       # un golpe cuenta si su novedad llega a esta parte de la mediana de los golpes
 RUN_BEATS, RUN_HITS = 8, 6             # el primer golpe es el que tiene detrás RUN_HITS de RUN_BEATS encontrados
 MIN_BEATS = 16                         # con menos golpes seguidos no se da rejilla
-SECTION_WEIGHT = 0.15                  # lo que pesan los cambios de bajo frente al acento de los graves (por tramo de BAR_SEGMENT)
+SECTION_WEIGHT = 1.2                   # lo que pesan los cambios de bajo frente al acento de los graves (por tramo de BAR_SEGMENT)...
+SECTION_DOUBT = 10                     # ...si hay muchos: con n cambios, n / (n + esto) de ese peso (dos o tres no dicen nada)
+SECTION_LOOSE = 0.125                  # con un tempo que varía, solo esta parte: la cuenta de golpes puede resbalar entre un cambio y otro
 BAR_SEGMENT = 32                       # golpes por tramo para decidir el golpe fuerte del compás (8 compases)
 MIN_CONFIDENCE = 0.15                  # por debajo, no hay rejilla (None)
 
@@ -133,23 +148,20 @@ def _novelty(np, samples, sample_rate):
 
 # ------------------------------------------------------------------ tempo grueso
 def _coarse_tempo(np, nov, fps, bpm_hint):
-    """Tempo grueso en BPM (con la pista, el más cercano a ella o a su mitad o su doble), o None."""
+    """Tempos gruesos que se prueban, en BPM y por orden. El de la pista va primero si la señal lo respalda; si otro que no es ni su
+    doble ni su mitad encaja mucho mejor (la pista venía a 3:4, 3:2 o 5:8 del pulso de verdad), va primero ese."""
     x = nov - nov.mean()
     size = 1 << max(16, int(np.ceil(np.log2(len(x) * 4))))
     mag = np.abs(np.fft.rfft(x, size))
     bin_bpm = fps * 60.0 / size                                   # BPM por contenedor
 
-    def score_at(bins):
-        total = np.zeros(len(bins))
-        for h, w in enumerate(HARMONICS, start=1):
-            total += w * mag[np.minimum(bins * h, len(mag) - 1)]
-        return total
-
-    def best_in(lo, hi):
+    def best_in(lo, hi, harmonics=HARMONICS):
         bins = np.arange(int(lo / bin_bpm), int(hi / bin_bpm) + 1)
         if len(bins) < 3:
             return None, 0.0
-        score = score_at(bins)
+        score = np.zeros(len(bins))
+        for h, w in harmonics:
+            score += w * mag[np.minimum(np.rint(bins * h).astype(int), len(mag) - 1)]
         # suavizado mínimo para que un pico estrecho y alto no gane a uno ancho y real
         score = np.convolve(score, np.ones(3) / 3, mode="same")
         i = int(np.argmax(score))
@@ -161,20 +173,30 @@ def _coarse_tempo(np, nov, fps, bpm_hint):
                 shift = float(np.clip(0.5 * (a - c) / denom, -0.5, 0.5))
         return (bins[i] + shift) * bin_bpm, float(score[i])
 
+    free, top = best_in(MIN_BPM, MAX_BPM)
+    if free:
+        # su doble también cuenta aunque pase de MAX_BPM: si no, de 105 BPM en adelante el bueno juega con desventaja y se cuela una
+        # pista a 3:4 o 3:2 (81 por 108)
+        top = max(top, best_in(free * 1.98, free * 2.02)[1])
+    if free:                                                     # el mejor tempo sin pista, en la ventana en que se cuenta
+        while free >= WINDOW_BPM[1]:
+            free /= 2.0
+        while free < WINDOW_BPM[0]:
+            free *= 2.0
     if not bpm_hint or not (bpm_hint > 0):
-        bpm, _s = best_in(*WINDOW_BPM)
-        return [bpm] if bpm else []
-    out = []
+        return [free] if free else []
+    out, family = [], 0.0
     for factor in (1.0, 2.0, 0.5):                                # el tempo de la pista primero; su doble y su mitad de reserva
         centre = bpm_hint * factor
         if not (MIN_BPM <= centre <= MAX_BPM):
             continue
-        bpm, _s = best_in(max(MIN_BPM, centre * (1 - HINT_RANGE)), min(MAX_BPM, centre * (1 + HINT_RANGE)))
+        bpm, score = best_in(max(MIN_BPM, centre * (1 - HINT_RANGE)), min(MAX_BPM, centre * (1 + HINT_RANGE)))
         if bpm:
-            out.append(bpm)
-    free, _s = best_in(*WINDOW_BPM)                              # y el que saldría sin pista (la pista puede estar a 3:2)
+            # afinado sin el cuarto armónico: con un tempo que varía, ese se abre y tira hacia un extremo
+            out.append(best_in(max(MIN_BPM, bpm * 0.98), min(MAX_BPM, bpm * 1.02), HARMONICS[:2])[0] or bpm)
+            family = max(family, score)
     if free and all(abs(free / o - 1.0) > HINT_RANGE for o in out):
-        out.append(free)
+        out.insert(0 if family < HINT_SHARE * top else len(out), free)
     return out
 
 
@@ -236,6 +258,42 @@ def _fit_line(np, k, t, w, period):
     return a, b
 
 
+def _steady_line(np, nov, fps, period):
+    """(origen, periodo, golpes que caben) en lecturas de la rejilla de tempo constante de toda la canción, o None si su tempo varía.
+    El periodo es el que pone en fase más novedad (el pulso, su mitad y su cuarta parte), redondeado a medio BPM si ahí casa igual de
+    bien: la música hecha con ordenador va a tempos redondos, y un 0,1 % de error son 200 ms al final de una canción. El origen es la
+    fase en la que más novedad cae, sumando todos los golpes: no depende de cómo empiece la canción."""
+    x = nov - nov.mean()
+    t = np.arange(len(x))
+    bpm = 60.0 * fps / period
+
+    def score(value):
+        beat = value / (60.0 * fps)                              # golpes por lectura
+        return sum(w * abs(np.dot(np.exp(-2j * np.pi * h * beat * t), x)) for h, w in HARMONICS if h >= 1.0)
+
+    tried = bpm * (1.0 + np.linspace(-STEADY_RANGE, STEADY_RANGE, STEADY_STEPS))
+    scores = [score(v) for v in tried]
+    best = int(np.argmax(scores))
+    exact = float(tried[best])
+    whole = round(2.0 * exact) / 2.0
+    if abs(whole / exact - 1.0) <= 0.001 and score(whole) >= 0.95 * scores[best]:
+        exact = whole
+    period = 60.0 * fps / exact
+    count = int(len(nov) / period) - 1
+    if count < MIN_BEATS:
+        return None
+    turned = np.exp(-2j * np.pi * 4.0 / period * t) * x          # fase de las semicorcheas, tramo a tramo
+    parts = np.array([part.sum() for part in np.array_split(turned, max(2, round(count / STEADY_BEATS)))])
+    if abs(parts.sum()) < STEADY_COHERENCE * np.abs(parts).sum():
+        return None
+    steps = max(8, int(round(period * 4)))                       # fase con una resolución de un cuarto de lectura (3 ms)
+    shifts = np.arange(steps) * period / steps
+    lines = np.arange(count) * period
+    total = np.array([np.interp(lines + s, t, nov).sum() for s in shifts])
+    total = np.convolve(np.concatenate((total[-4:], total, total[:4])), np.ones(5) / 5, mode="same")[4:-4]
+    return float(shifts[int(np.argmax(total))]), period, count
+
+
 def _section_peaks(np, spectrum, beat_pos, period):
     """Golpes donde el bajo cambia de verdad (el espectro de graves de los SECTION_BEATS golpes siguientes no se parece al de los
     anteriores) y están por encima de lo normal: [(número de golpe, peso)]. Entran las partes y las frases nuevas, que empiezan
@@ -264,17 +322,18 @@ def _section_peaks(np, spectrum, beat_pos, period):
     return peaks
 
 
-def _bar_score(np, segments, peaks, first, last):
+def _bar_score(np, segments, peaks, first, last, trust=1.0):
     """Puntuación de cada uno de los 4 golpes como golpe fuerte del compás con los golpes de [first, last): el acento de los
-    graves (por tramos) más los cambios de bajo (que votan por el golpe en que ocurren, módulo 4)."""
+    graves (por tramos) más los cambios de bajo (que votan por el golpe en que ocurren, módulo 4, con el peso `trust`)."""
     chosen = [z for start, z in segments if first <= start < last]
     score = np.sum(chosen, axis=0) if chosen else np.zeros(4)
-    votes = np.zeros(4)
+    votes, count = np.zeros(4), 0
     for j, weight in peaks:
         if first <= j < last:
             votes[j % 4] += weight
+            count += 1
     if votes.sum() > 0:
-        score = score + SECTION_WEIGHT * max(1, len(chosen)) * votes / votes.sum()
+        score = score + trust * SECTION_WEIGHT * count / (count + SECTION_DOUBT) * max(1, len(chosen)) * votes / votes.sum()
     return score
 
 
@@ -308,34 +367,52 @@ def _analyse(np, samples, bpm_hint, sample_rate):
     return None
 
 
+def _beats_from(np, nov, places, tolerance=None):
+    """(posiciones afinadas, cuáles se encontraron, novedad de cada uno, novedad normal) de los golpes que se esperan en `places`,
+    desde el primero que tiene detrás una tanda de golpes seguidos (un efecto suelto no vale); None si no la hay o son muy pocos.
+    Con `tolerance` (lecturas), un golpe más lejos que eso de su sitio no cuenta y se queda en él."""
+    refined = [_refine(np, nov, int(round(float(p)))) for p in places]
+    pos = np.array([r[0] for r in refined])
+    strength = np.array([r[1] for r in refined])
+    ref = float(np.median(strength)) if len(strength) else 0.0
+    hit = strength >= HIT_SHARE * ref                           # golpe «encontrado»: la novedad llega a una parte de lo normal
+    if tolerance is not None:
+        near = np.abs(pos - places) <= tolerance
+        pos, hit = np.where(near, pos, places), hit & near
+    ahead_hits = np.array([hit[i:i + RUN_BEATS].sum() for i in range(len(hit))])
+    good = np.nonzero(hit & (ahead_hits >= min(RUN_HITS, len(hit))))[0]
+    if not len(good) or len(pos) - int(good[0]) < MIN_BEATS:
+        return None
+    k0 = int(good[0])
+    return pos[k0:], hit[k0:], strength[k0:], ref
+
+
 def _grid_at(np, nov, bass, fps, t0, spectrum, coarse):
     """Rejilla con el tempo grueso `coarse` (BPM), o None si a ese tempo no hay un pulso claro."""
     period = 60.0 / coarse * fps                                # en lecturas
     path = _beat_path(np, nov, period)
     if len(path) < MIN_BEATS:
         return None
-    refined = [_refine(np, nov, int(p)) for p in path]
-    pos = np.array([r[0] for r in refined])
-    strength_peak = np.array([r[1] for r in refined])
-    ref = float(np.median(strength_peak))
-    hit = strength_peak >= HIT_SHARE * ref                      # golpe «encontrado»: la novedad llega a una parte de lo normal
-    # primer golpe: el primero encontrado que tiene detrás una tanda de golpes seguidos
-    ahead_hits = np.array([hit[i:i + RUN_BEATS].sum() for i in range(len(hit))])
-    good = np.nonzero(hit & (ahead_hits >= min(RUN_HITS, len(hit))))[0]
-    if not len(good):
+    found = _beats_from(np, nov, path)
+    if found is None:
         return None
-    k0 = int(good[0])
-    pos, hit, strength_peak = pos[k0:], hit[k0:], strength_peak[k0:]
-    if len(pos) < MIN_BEATS:
-        return None
+    pos, hit, strength_peak, ref = found
     k = np.arange(len(pos), dtype=float)
     a, b = _fit_line(np, k[hit], pos[hit], np.minimum(strength_peak[hit], 3.0 * ref), period)
     if not (b > 0):
         return None
+    # con un tempo constante (casi todo lo hecho con ordenador), la rejilla exacta: la recta se tuerce con una intro libre o un parón
+    line = _steady_line(np, nov, fps, b)
+    steady = _beats_from(np, nov, line[0] + line[1] * np.arange(line[2]), STEADY_TOL_S * fps) if line is not None else None
+    if steady is not None:
+        pos, hit, strength_peak, ref = steady
+        k = np.arange(len(pos), dtype=float)
+        b = line[1]
+        a = line[0] + b * round((pos[0] - line[0]) / b)
     # primer golpe: la recta de todo el tramo si el tempo es constante; si deriva, el ajuste local de los primeros golpes
     first = a
     local = hit & (k < 32)
-    if np.count_nonzero(local) >= 8:
+    if steady is None and np.count_nonzero(local) >= 8:
         la, lb = _fit_line(np, k[local], pos[local], np.ones(np.count_nonzero(local)), period)
         if lb > 0 and abs(lb / b - 1.0) > 0.004:
             first = la
@@ -358,8 +435,9 @@ def _grid_at(np, nov, bass, fps, t0, spectrum, coarse):
             slots = np.array([chunk[r::4].mean() if len(chunk[r::4]) else 0.0 for r in range(4)])
             segments.append((start, (slots - slots.mean()) / float(chunk.mean())))
     peaks = _section_peaks(np, spectrum, beat_pos, b)
-    score = _bar_score(np, segments, peaks, 0, len(k))
-    halves = (_bar_score(np, segments, peaks, 0, len(k) // 2), _bar_score(np, segments, peaks, len(k) // 2, len(k)))
+    trust = 1.0 if steady is not None else SECTION_LOOSE
+    score = _bar_score(np, segments, peaks, 0, len(k), trust)
+    halves = (_bar_score(np, segments, peaks, 0, len(k) // 2, trust), _bar_score(np, segments, peaks, len(k) // 2, len(k), trust))
     offset = int(np.argmax(score))
     ordered = np.sort(score)
     clarity = float((ordered[-1] - ordered[-2]) / (np.abs(score).sum() + 1e-9) * 2.0) if segments else 0.0
@@ -375,7 +453,10 @@ def _grid_at(np, nov, bass, fps, t0, spectrum, coarse):
     others = [level_at(b * s / 12.0) for s in range(1, 12) if min(s / 12.0, 1.0 - s / 12.0) * b > 2.0 * width]
     contrast = (level_at(0.0) + 1e-9) / (float(np.median(others)) + 1e-9) if others else 1.0
     hit_share = float(np.count_nonzero(hit)) / len(hit)
-    confidence = hit_share * (1.0 - float(np.exp(-1.5 * (contrast - 1.0)))) * (0.7 + 0.3 * clarity)
+    stands_out = 1.0 - float(np.exp(-1.5 * (contrast - 1.0)))
+    if steady is not None and len(k) >= STEADY_PROOF:
+        stands_out = max(stands_out, STEADY_TRUST)
+    confidence = hit_share * stands_out * (0.7 + 0.3 * clarity)
     confidence = float(min(1.0, max(0.0, confidence)))
     if confidence < MIN_CONFIDENCE:
         return None
@@ -395,6 +476,25 @@ def compute(samples, bpm_hint=None, sample_rate=SAMPLE_RATE):
     se afina alrededor de él (su mitad, su doble y el tempo libre solo se prueban si en el suyo no hay pulso)."""
     found = analyse(samples, bpm_hint, sample_rate)
     return found["grid"] if found else None
+
+
+def sides(samples, grid, sample_rate=SAMPLE_RATE) -> dict:
+    """{"in": BeatGrid, "out": BeatGrid} del principio y del final de una canción, solo si su pulso no es el de `grid` (la de la
+    canción entera): hay canciones que cambian de tempo a mitad (de 98 a 108), y una sola rejilla se equivoca en una de las puntas. Si
+    `grid` es None (entera no encaja), las de las puntas que por separado sí. {} es lo normal."""
+    if samples is None or not len(samples):
+        return {}
+    size, found = int(SIDE_SHARE * len(samples)), {}
+    for side, start in (("in", 0), ("out", len(samples) - size)):
+        near = compute(samples[start:start + size], None, sample_rate)
+        if near is None or near.confidence < SIDE_CONFIDENCE:
+            continue
+        if grid is not None:
+            change = min(abs(near.bpm * k / grid.bpm - 1.0) for k in (0.5, 1.0, 2.0))
+            if not SIDE_CHANGE[0] < change < SIDE_CHANGE[1]:
+                continue
+        found[side] = dataclasses.replace(near, first_beat_s=near.first_beat_s + start / sample_rate)
+    return found
 
 
 def detect(path: str, bpm_hint=None):

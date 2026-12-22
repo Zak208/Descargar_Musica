@@ -277,6 +277,7 @@ def render_transition(a, b, plan, sample_rate: int = SAMPLE_RATE):
 # ------------------------------------------------------------------ relevo por bandas (como con los mandos de una mesa)
 
 EQ_HIGH_SHARE = 0.4             # los agudos se cruzan en esta parte de la mezcla, desde el principio
+EQ_HIGH_LATE = 0.1              # lo que quede por cruzar de los agudos, a cada lado del cambio de graves
 EQ_MID_HALF = 0.25              # medios: medio cruce a cada lado del cambio de graves, en fracción de la mezcla
 EQ_MID_HALF_QUICK = 0.05        # lo mismo en el relevo rápido (tonos que chocan): casi nunca suenan las dos melodías
 EQ_MID_HINT = 0.22              # medios de B antes de su cruce (fracción de 90 grados: 0,22 es un 34 %), solo en el normal
@@ -289,10 +290,132 @@ def _swap_time(n: int, plan, sample_rate: int):
     return min(max(float(plan.bass_swap_at), step / 2.0), length - step / 2.0), step, length
 
 
-def eq_mid_gains(n: int, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE):
-    """(medios de A, medios de B) del relevo por bandas: potencia constante, alrededor del cambio de graves."""
+def _ear_response(freqs, sample_rate: int):
+    """Potencia con que el oído percibe cada frecuencia (filtro K de la norma BS.1770, el de los LUFS)."""
+    np = _np()
+    z = np.exp(-2j * np.pi * freqs / sample_rate)
+    w, vh, q = math.tan(math.pi * 1681.97445 / sample_rate), 10 ** (3.99984385 / 20), 0.70717524
+    vb = vh ** 0.49966677
+    shelf = (((vh + vb * w / q + w * w) + 2 * (w * w - vh) * z + (vh - vb * w / q + w * w) * z * z)
+             / ((1 + w / q + w * w) + 2 * (w * w - 1) * z + (1 - w / q + w * w) * z * z))
+    w, q = math.tan(math.pi * 38.1354709 / sample_rate), 0.50032704
+    high = (1 - z) ** 2 / (1 + 2 * (w * w - 1) / (1 + w / q + w * w) * z + (1 - w / q + w * w) / (1 + w / q + w * w) * z * z)
+    return np.abs(shelf * high) ** 2
+
+
+def ear_power(x, sample_rate: int = SAMPLE_RATE, hop_s: float = 0.05):
+    """Potencia percibida (ver `_ear_response`) por bloques de `hop_s`, suma de los canales. El RMS a secas cuenta el subgrave como si se
+    oyera igual que la voz: dos trozos con el mismo RMS pueden sonar a 6 dB."""
+    np = _np()
+    arr, _ = _as_2d(x)
+    hop = int(hop_s * sample_rate)
+    k = len(arr) // hop
+    if k < 1:
+        return np.zeros(0)
+    spec, size, freqs = _spectrum(arr[:k * hop], LOW_HZ, sample_rate)
+    y = np.fft.irfft(spec * np.sqrt(_ear_response(freqs, sample_rate)), n=size, axis=1)[:, :k * hop]
+    return np.square(y).sum(axis=0).reshape(k, hop).mean(axis=1)
+
+
+def ear_level(x, sample_rate: int = SAMPLE_RATE):
+    """Nivel percibido de un trozo en LUFS (con las dos puertas de la norma: ni el silencio ni los huecos entre golpes cuentan), o
+    None si no suena nada."""
+    p = ear_power(x, sample_rate)
+    p = p[p > 1e-5]                                         # -50 LUFS
+    if not len(p):
+        return None
+    return -0.691 + 10.0 * math.log10(float(p[p > p.mean() / 10.0].mean()))
+
+
+FIT_HOP_S = 0.1                 # `eq_fit`: resolución de las curvas de nivel
+FIT_SMOOTH_S = 1.0              # y su suavizado (un golpe suelto no es un hueco)
+FIT_FREE_DB = 2.0               # un bajón de hasta esto en una banda no cuenta
+FIT_FREE_HIGH_DB = 4.0          # en los agudos, algo más: que B sea menos brillante no es un hueco, y dos platos a la vez ensucian
+FIT_CAP_DB = 12.0               # y más de esto cuenta como esto
+FIT_LOW_COST = (8.0, 8.0)       # adelantar o atrasar un compás el cambio de graves (lo saca de la frase): solo si ahorra más de esto (dB por segundo)
+FIT_MID_COST = (1.5, 8.0)       # los medios: atrasarlos cuesta más, A seguiría cantando después de donde el plan la despide
+FIT_MID_BARS = 1                # y se mueven un compás como mucho: ahí cambia quién canta, y eso lo decide el plan
+
+
+def _hole(np, power, best, free=FIT_FREE_DB):
+    """Lo que le falta a una banda para sonar como la más fuerte de las dos canciones en cada momento, en dB por segundo."""
+    lost = 10.0 * np.log10(best / np.maximum(power, 1e-12))
+    return float(np.clip(lost - free, 0.0, FIT_CAP_DB).sum() * FIT_HOP_S)
+
+
+def eq_fit(a, b, plan, quick: bool = False, bars=None, sample_rate: int = SAMPLE_RATE):
+    """Ajusta el relevo por bandas a lo que hay de verdad en cada canción: ninguna banda de A se retira antes de que B la tenga, ni
+    se espera a B si A ya se ha quedado sin ella. Devuelve {"low": instante del cambio de graves, "mid": centro del cruce de
+    medios, "high": (desde, hasta) en que se van los agudos de A}, en segundos de la mezcla, para `eq_swap_gains`. `bars`:
+    comienzos de compás de A dentro de la mezcla (el bajo y los medios solo se mueven a uno de ellos); sin ellos, cada
+    cuarto de segundo. Lo del plan se queda si no hay nada claramente mejor."""
+    np = _np()
+    n = int(round(float(plan.length_s) * sample_rate))
+    swap, _, length = _swap_time(n, plan, sample_rate)
+    hop = int(FIT_HOP_S * sample_rate)
+    k = n // hop
+    start = {"low": swap, "mid": swap, "high": (0.0, EQ_HIGH_SHARE * length)}
+    if k < 10:
+        return start
+    kernel = np.ones(int(FIT_SMOOTH_S / FIT_HOP_S))
+    edge = np.convolve(np.ones(k), kernel, "same")
+
+    freqs = np.fft.rfftfreq(hop, 1.0 / sample_rate)
+    low, high = _low_mask(freqs, LOW_HZ), _high_mask(freqs, HIGH_HZ)
+    masks = np.stack([low, 1.0 - low - high, high]) ** 2
+    window = np.sin(np.pi * (np.arange(hop) + 0.5) / hop).astype(np.float32)
+
+    def levels(x):
+        """Potencia de cada banda por bloques, con el espectro de cada bloque (mucho más barato que separar las bandas). Ventana de
+        seno y medio solape: un golpe cuenta lo mismo caiga donde caiga en el bloque."""
+        x, half = _fit(_to_stereo(x), n), hop // 2
+        x = np.concatenate((np.zeros((half, 2), np.float32), x[:k * hop], np.zeros((hop, 2), np.float32)))
+        power = np.zeros((k, 3))
+        for at, part in ((0, 0.5), (half, 1.0), (hop, 0.5)):
+            frames = x[at:at + k * hop].reshape(k, hop, 2) * window[None, :, None]
+            power += part * (np.square(np.abs(np.fft.rfft(frames, axis=1))).sum(axis=2) @ masks.T)
+        return [np.convolve(p, kernel, "same") / edge + 1e-9 for p in power.T * 2.0 / hop ** 2]
+
+    pa, pb = levels(a), levels(b)
+    best = [np.maximum(x, y) for x, y in zip(pa, pb)]
+    t = (np.arange(k) + 0.5) * FIT_HOP_S
+    bar = float(np.median(np.diff(bars))) if bars is not None and len(bars) > 1 else 2.0
+    spots = [float(x) for x in (bars if bars is not None else np.arange(0.25, length, 0.25)) if 0.1 <= x <= length - 0.1]
+
+    def pick(cost, move, reach):
+        near = [x for x in spots if abs(x - swap) <= reach * bar + 0.01]
+        return min([swap, *near], key=lambda x: cost(x) + move[x > swap] * abs(x - swap) / bar)
+
+    low = pick(lambda c: _hole(np, np.where(t < c, pa[0], pb[0]), best[0]), FIT_LOW_COST, math.inf)
+
+    up = np.sin(_ease(np, t, *start["high"]) * (math.pi / 2.0)) ** 2 * pb[2]     # los agudos de B entran como siempre
+
+    def mid_cost(c):
+        ga, gb = eq_mid_gains(k, plan, quick, 1.0 / FIT_HOP_S, c)
+        return _hole(np, ga * ga * pa[1] + gb * gb * pb[1], best[1])
+
+    mid = pick(mid_cost, FIT_MID_COST, FIT_MID_BARS)
+    high, least = start["high"], None
+    for width in (EQ_HIGH_SHARE * length, 0.2 * length):
+        for lo in np.arange(0.0, length - width + 1e-6, max(0.25, 0.05 * length)):
+            power = np.cos(_ease(np, t, lo, lo + width) * (math.pi / 2.0)) ** 2 * pa[2] + up
+            over = np.clip(10.0 * np.log10(power / best[2]) - 1.5, 0.0, None).sum() * FIT_HOP_S
+            cost = _hole(np, power, best[2], FIT_FREE_HIGH_DB) + 2.0 * float(over) + 4.0 * lo / length
+            if least is None or cost < least - 1e-9:
+                high, least = (float(lo), float(lo + width)), cost
+    return {"low": low, "mid": mid, "high": high}
+
+
+def _ease(np, t, lo, hi):
+    u = np.clip((t - lo) / max(hi - lo, MIN_RAMP_S), 0.0, 1.0)
+    return u * u * (3.0 - 2.0 * u)
+
+
+def eq_mid_gains(n: int, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE, center: float = None):
+    """(medios de A, medios de B) del relevo por bandas: potencia constante, alrededor del cambio de graves (o de `center`)."""
     np = _np()
     swap, _, length = _swap_time(n, plan, sample_rate)
+    swap = swap if center is None else center
     half = (EQ_MID_HALF_QUICK if quick else EQ_MID_HALF) * length
     lo, hi = max(0.0, swap - half), min(length, swap + half)
     points = [(0.0, 0.0), (lo, 0.0 if quick else EQ_MID_HINT), (hi, 1.0)] if lo > 0.05 * length else [(0.0, 0.0), (hi, 1.0)]
@@ -300,26 +423,40 @@ def eq_mid_gains(n: int, plan, quick: bool = False, sample_rate: int = SAMPLE_RA
     return np.cos(angle), np.sin(angle)
 
 
-def eq_swap_gains(n: int, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE):
+def eq_swap_gains(n: int, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE, fit: dict = None, early_highs: float = 1.0):
     """Ganancias del relevo por bandas: ((graves, medios, agudos) de A, (graves, medios, agudos) de B), arrays de n muestras.
     Orden de un DJ con el ecualizador: primero entran los agudos de B, luego sus medios y el bajo cambia de golpe en
     `plan.bass_swap_at`. Medios y agudos con potencia constante en cada banda (nunca suben las dos a la vez); los graves suman 1.
-    Empieza con A sola (1, 1, 1) y (0, 0, 0) y acaba con B sola."""
+    Empieza con A sola (1, 1, 1) y (0, 0, 0) y acaba con B sola. `fit`: los momentos que da `eq_fit` (sin él, los fijos).
+    `early_highs`: parte del cruce de agudos que se hace al principio; el resto espera al cambio. 1 si A no canta; 0 si cantan las
+    dos (la voz de B sin medios son solo eses encima de la de A, que además se quedaría sin brillo) y 0,5 si solo canta A."""
     np = _np()
     swap, step, length = _swap_time(n, plan, sample_rate)
-    low_b = band_gains(n, [(swap - step / 2.0, 0.0), (swap + step / 2.0, 1.0)], sample_rate).astype(np.float64)
-    mid_a, mid_b = eq_mid_gains(n, plan, quick, sample_rate)
-    high = band_gains(n, [(0.0, 0.0), (EQ_HIGH_SHARE * length, 1.0)], sample_rate).astype(np.float64) * (math.pi / 2.0)
-    return (1.0 - low_b, mid_a, np.cos(high)), (low_b, mid_b, np.sin(high))
+    fit = fit or {}
+    low = min(max(fit.get("low", swap), step / 2.0), length - step / 2.0)
+    low_b = band_gains(n, [(low - step / 2.0, 0.0), (low + step / 2.0, 1.0)], sample_rate).astype(np.float64)
+    mid_a, mid_b = eq_mid_gains(n, plan, quick, sample_rate, fit.get("mid"))
+    points = [(0.0, 0.0), (EQ_HIGH_SHARE * length, 1.0)]
+    if early_highs < 1.0:
+        swap = fit.get("mid", swap)                         # donde cambia quién canta
+        late = max(0.0, swap - EQ_HIGH_LATE * length)
+        points = [(0.0, 0.0), (min(EQ_HIGH_SHARE * length, late), early_highs), (late, early_highs),
+                  (min(length, swap + EQ_HIGH_LATE * length), 1.0)]
+    high = band_gains(n, points, sample_rate).astype(np.float64) * (math.pi / 2.0)
+    gone = high
+    if "high" in fit:
+        gone = band_gains(n, [(fit["high"][0], 0.0), (fit["high"][1], 1.0)], sample_rate).astype(np.float64) * (math.pi / 2.0)
+        gone = np.minimum(gone, high) if early_highs < 1.0 else gone       # y si A canta, no pierde el brillo antes de tiempo
+    return (1.0 - low_b, mid_a, np.cos(gone)), (low_b, mid_b, np.sin(high))
 
 
-def render_eq_swap(a, b, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE):
+def render_eq_swap(a, b, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE, fit: dict = None, early_highs: float = 1.0):
     """Relevo por bandas (ver `eq_swap_gains`) de A a B durante `plan.length_s`. Mismas entradas y salida que
     `render_transition`; con un plan de corte, ese mismo corte."""
     length = int(round(float(plan.length_s) * sample_rate))
     if plan.kind == KIND_CUT or length <= 0:
         return render_transition(a, b, plan, sample_rate)
-    gains_a, gains_b = eq_swap_gains(length, plan, quick, sample_rate)
+    gains_a, gains_b = eq_swap_gains(length, plan, quick, sample_rate, fit, early_highs)
     return (eq_apply(_fit(_to_stereo(a), length), *gains_a, sample_rate=sample_rate)
             + eq_apply(_fit(_to_stereo(b), length), *gains_b, sample_rate=sample_rate))
 

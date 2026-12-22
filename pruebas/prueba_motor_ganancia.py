@@ -51,7 +51,7 @@ for name, a_kw, b_kw in (("B 12 dB más floja", LOUD, SOFT), ("B 12 dB más fuer
                 p = r.sess._pair
                 b_in = p.a_mix + (len(p.x1) if p.x1 is not None else 0)
                 chk, b_body = dict(p.check), p.b_body
-            r.pull_to(b_in + 12 * SR)
+            r.pull_to(b_in + int((dj_engine.TRIM_RAMP_S + 4) * SR))
             la, lb, step = cut_step(r, plan, b_in)
             steps[eg] = step
             if eg:
@@ -64,7 +64,7 @@ for name, a_kw, b_kw in (("B 12 dB más floja", LOUD, SOFT), ("B 12 dB más fuer
                       max_jump(out) < bd.CLICK and np.abs(out).max() <= 1.0)
                 full_b = r.fake.full("Q")
                 body_out = b_in + (b_body - p.b_cut)
-                check(f"corte ({name}, {kind}): pasada la rampa (8 s), el cuerpo de B tal cual, a su nivel de siempre",
+                check(f"corte ({name}, {kind}): pasada la rampa, el cuerpo de B tal cual, a su nivel de siempre",
                       np.array_equal(out[body_out:body_out + SR], full_b[b_body:b_body + SR])
                       and body_out - b_in >= int(dj_engine.TRIM_RAMP_S * SR) - 1)
                 lvl = [db(_gated_rms(out[b_in + j * SR // 2:b_in + (j + 1) * SR // 2])) for j in range(20)]

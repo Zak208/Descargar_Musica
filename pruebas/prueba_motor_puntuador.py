@@ -41,8 +41,8 @@ check("el puntuador ligero cuesta unos 0,1 s o menos por mezcla (hasta 32 s de m
 orig_render = dj_engine.EngineSession._render
 
 
-def broken_render(a_part, b_part, plan, kind, ctx):
-    x, tail = orig_render(a_part, b_part, plan, kind, ctx)
+def broken_render(a_part, b_part, plan, kind, ctx, fit=None):
+    x, tail = orig_render(a_part, b_part, plan, kind, ctx, fit)
     if kind == T.TYPE_EQ_SWAP and plan.kind != KIND_CUT:
         x = x.copy()
         x[len(x) // 3] += 0.6                                  # un clic en mitad de la mezcla (como un fallo del render)
@@ -72,8 +72,8 @@ finally:
 
 
 # un clic en la unión con el cuerpo de B (lo que sí mira el ligero)
-def broken_end(a_part, b_part, plan, kind, ctx):
-    x, tail = orig_render(a_part, b_part, plan, kind, ctx)
+def broken_end(a_part, b_part, plan, kind, ctx, fit=None):
+    x, tail = orig_render(a_part, b_part, plan, kind, ctx, fit)
     if kind == T.TYPE_EQ_SWAP and plan.kind != KIND_CUT:
         x = x.copy()
         x[-1] += 0.5

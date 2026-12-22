@@ -14,8 +14,9 @@ from PySide6.QtWidgets import QFileDialog, QMenu
 from services import dj_planner, dj_service, key_detect, mix_planner, tempo
 from services.dj_service import ORDER_RANDOM, ORDER_SMART, SOURCE_ALL, SOURCE_ROOT, DjScanWorker
 from services.mix_types import KIND_CUT
-from services.track_analysis import AnalysisWorker
+from services.track_analysis import AnalysisWorker, grid_from
 from ui.dialogs import ask_text
+from ui.dj_engine_mixin import _same_tempo
 from ui.dj_page import DjPage, UPCOMING_SHOWN
 from ui.icons import icon
 from ui.pages import Page
@@ -602,10 +603,11 @@ class DjMixin:
         """Los datos de una canción con los que decide el planificador (lo que se sepa de su análisis)."""
         path = info.get("local_path")
         found = self._dj_analysis.get(path) or {}
-        bpm, _manual = self._dj_effective_bpm(path) if path else (None, False)
-        energy = found.get("energy") if found.get("loudness_db") is not None else None
-        return dj_planner.Track(info, bpm, found.get("tone") or None, found.get("tone_conf") or 0.0, energy,
-                                found.get("genre") or "", found.get("artist") or "")
+        bpm, manual = self._dj_effective_bpm(path) if path else (None, False)
+        if found:                                   # sin rejilla de golpes que valga (o hecha con otro tempo) no se cuadran compases
+            grid = grid_from(found)
+            found = {**found, "beatgrid": None if manual and grid is not None and not _same_tempo(bpm, grid.bpm) else grid}
+        return dj_planner.track_from(info, found, bpm)
 
     def _dj_plan(self, infos: list, previous, start_index: int, total: int) -> list:
         """`infos` en el orden en que conviene que suenen (ver `dj_planner`)."""

@@ -23,10 +23,12 @@ Tipos (constantes TYPE_*):
                    filtrar, para acabar exactamente en B). Volúmenes con el fundido de potencia constante y, encima, el mismo cambio de
                    graves de la mezcla (B no lleva graves hasta `bass_swap_at`). Las dos canciones suenan a la vez, pero con poco
                    contenido en común: es lo que se usa cuando los tonos chocan y el tempo se puede igualar.
-  reverb_wash      «washout con reverb»: Track A barre un filtro paso alto creciente hacia 1800 Hz y expande una reverberación
-                   envolvente hasta el corte, dejando una cola difusa etérea sobre Track B. Ideal para caídas de energía o perfiles Chill.
-  delay_drop       «delay drop»: el último pulso de A antes del corte se inyecta en un tempo delay estéreo con ping-pong y ducking,
-                   mientras Track B entra de golpe con máxima contundencia en el primer tiempo.
+  reverb_wash      «washout con reverb»: en el último compás A pierde los graves con un filtro que sube a 1800 Hz y se va a una
+                   reverberación, sin sonar más fuerte que ella sola; desde el corte solo queda la cola, por debajo de B.
+  delay_drop       «delay drop»: el último golpe de A se repite desde el corte al tempo de B (así las repeticiones caen en sus golpes),
+                   alternando de lado y por debajo de B, que entra entera en su primer tiempo.
+                   La cola de echo_out, delay_drop y reverb_wash nunca suena antes del corte (sumada a A la subía hasta 6 dB) y su nivel
+                   se mide contra B (`dj_cuts.wet_gain`).
   eq_swap          «relevo por bandas»: lo que hace un DJ con el ecualizador (`dj_dsp.render_eq_swap`): entran los agudos de B, luego
                    se cruzan los medios alrededor del cambio de graves y el bajo pasa de una a otra en `bass_swap_at`. Es la mezcla
                    normal cuando las rejillas son fiables y los tonos encajan.
@@ -37,7 +39,7 @@ Tipos (constantes TYPE_*):
 """
 import math
 
-from services import camelot, dj_dsp, dj_fx, dj_planner, mix_planner, mix_points
+from services import camelot, dj_cuts, dj_dsp, dj_fx, dj_planner, mix_planner, mix_points
 from services.mix_types import KIND_CUT, SAMPLE_RATE, BeatGrid, TransitionPlan
 
 TYPE_BLEND = "blend"
@@ -90,6 +92,10 @@ ECHO_FEEDBACK = 0.45
 ECHO_LEVEL = 0.6                # primera repetición del eco respecto a A
 ECHO_SEND_BEATS = 1.0           # cuánto de A (antes del corte) entra en el eco
 ECHO_SEND_RAMP_S = 0.005
+WET_LOW_HZ = (dj_dsp.LOW_HZ, 600.0, 1200.0)     # corte de graves de la cola: tonos que casan, a medias o sin saber, que chocan
+WASH_BEATS = 4.0                # reverb_wash: golpes de antes del corte en que A se va lavando
+DROP_REPEATS, DROP_FEEDBACK = 5, 0.45     # delay_drop: repeticiones y cuánto baja cada una
+DROP_SIDE = 0.4                 # y lo que suena cada una en el lado contrario
 DEFAULT_BPM = 120.0             # tempo que se supone para el eco si no se sabe
 FOLD_FADE_S = 0.25              # render_typed: el eco que no cabe se baja a cero en este tiempo
 FILTER_A = (20.0, 2000.0, 0.9)  # paso alto de A: de, a, fracción de la mezcla en que llega
@@ -101,6 +107,8 @@ SAFE_TEMPO_CHANGE = mix_planner.MAX_TEMPO_CHANGE    # más cambio de tempo que e
 SHORT_MIX_S = 8.0               # una mezcla de hasta 8 s ya es «corta»
 LONG_MIX_S = 16.0               # con tonos sin confirmar, una mezcla más larga que esto va con filtro
 ABRUPT_OUTRO_S = 3.0            # un final de menos de 3 s es un final brusco
+VOICES_S = 1.0                  # dos voces a la vez más de esto en el cruce: se cruzan los medios deprisa
+CLASH_BAD = 0.4                 # notas que chocan de verdad (`overlap.clash`: 0 la misma canción, 1 un semitono al lado)
 
 
 def _np():
@@ -147,8 +155,14 @@ def _dry_cut(a, b, c: int, sample_rate: int):
     return ga[:, None] * a + gb[:, None] * b
 
 
-def _echo_wet(a, c: int, bpm, sample_rate: int):
-    """El eco del último golpe de A antes de la muestra c, sin graves: (inicio en la línea de la mezcla, array float64)."""
+def wet_low_hz(tone_a, tone_b) -> float:
+    """Desde qué frecuencia suena la cola de un efecto: cuanto peor casan los tonos, menos notas de A se dejan sobre B."""
+    score = camelot.score(camelot.normalize(tone_a), camelot.normalize(tone_b))
+    return WET_LOW_HZ[0 if score >= camelot.SCORE_GOOD else 1 if score > camelot.SCORE_BAD else 2]
+
+
+def _echo_wet(a, c: int, bpm, sample_rate: int, low_hz: float = dj_dsp.LOW_HZ):
+    """El eco del último golpe de A antes de la muestra c, sin graves (desde `low_hz`): (inicio en la línea de la mezcla, array float64)."""
     np = _np()
     beat = 60.0 / (bpm if bpm and bpm > 0 else DEFAULT_BPM)
     send_n = min(c, int(round(ECHO_SEND_BEATS * beat * sample_rate)))
@@ -156,7 +170,7 @@ def _echo_wet(a, c: int, bpm, sample_rate: int):
         return c, np.zeros((0, 2), dtype=np.float64)
     if not np.any(a[c - send_n:c]):
         return c, np.zeros((0, 2), dtype=np.float64)          # A en silencio: no hay eco (ni cola de ceros)
-    send = dj_dsp.kill_low(a[c - send_n:c], sample_rate=sample_rate).astype(np.float64)
+    send = dj_dsp.kill_low(a[c - send_n:c], low_hz, sample_rate).astype(np.float64)
     r = min(int(round(ECHO_SEND_RAMP_S * sample_rate)), send_n // 2)
     if r:
         send[:r] *= dj_dsp._ramp(r, down=False)[:, None]
@@ -169,12 +183,23 @@ def _echo_wet(a, c: int, bpm, sample_rate: int):
     return c - send_n, wet
 
 
-def _render_echo_out(dry, a, c, bpm, sample_rate, limit_frames):
+def _under(wet, a, c, b_after, bpm):
+    """La cola `wet` (que empieza en el corte) al nivel en que no tapa la entrada de B, o vacía si así ya no se oiría."""
+    if not len(wet) or not len(b_after):
+        return wet
+    beat = 60.0 / (bpm if bpm and bpm > 0 else DEFAULT_BPM)
+    n = int(beat * SAMPLE_RATE)
+    gain = dj_cuts.wet_gain(wet[:n], b_after[:n], a[:c], dj_cuts.has_base(b_after, 0, beat))
+    return wet[:0] if gain <= 0.0 else wet * gain
+
+
+def _render_echo_out(dry, a, c, bpm, sample_rate, limit_frames, b_after, low_hz=dj_dsp.LOW_HZ):
     """(mezcla, cola): `dry` es la mezcla sin eco; el eco del golpe anterior a c se suma encima. La cola es lo que pasa de
     len(dry), hasta `limit_frames` fotogramas en total (rampa de bajada donde se recorta)."""
     np = _np()
     n = len(dry)
-    start, wet = _echo_wet(a, c, bpm, sample_rate)
+    start, wet = _echo_wet(a, c, bpm, sample_rate, low_hz)
+    start, wet = c, _under(wet[c - start:], a, c, b_after, bpm)       # nada antes del corte: sumado a A solo la sube de volumen
     keep = min(len(wet), max(0, limit_frames - start))
     if keep < len(wet):
         wet = wet[:keep].copy()
@@ -186,85 +211,69 @@ def _render_echo_out(dry, a, c, bpm, sample_rate, limit_frames):
     return full[:n].astype(np.float32), full[n:].astype(np.float32)
 
 
-def _render_delay_drop(dry, a, c: int, bpm, sample_rate: int, limit_frames: int):
-    """(mezcla, cola) para delay_drop: captura el último golpe de A antes del corte c,
-    lo manda a tempo_delay estéreo con ping-pong y ducking, y la cola suena sobre B."""
+def _render_delay_drop(dry, a, c: int, bpm, sample_rate: int, limit_frames: int, b_after, bpm_b=None,
+                       low_hz: float = dj_dsp.LOW_HZ):
+    """(mezcla, cola) para delay_drop: el último golpe de A se repite desde el corte al tempo de B (la figura de B más parecida al
+    golpe de A), alternando de lado, sin graves y por debajo de B: las repeticiones caen en los golpes de la que entra."""
     np = _np()
     n = len(dry)
     beat = 60.0 / (bpm if bpm and bpm > 0 else DEFAULT_BPM)
-    send_n = min(c, int(round(ECHO_SEND_BEATS * beat * sample_rate)))
-    if send_n <= 0 or not np.any(a[c - send_n:c]):
+    beat_b = 60.0 / bpm_b if bpm_b and bpm_b > 0 else beat
+    step = min((beat_b * k for k in (0.5, 1.0, 2.0)), key=lambda v: abs(math.log(v / beat)))
+    send_n = min(c, int(round(min(beat, step) * sample_rate)))
+    d = max(1, int(round(step * sample_rate)))
+    first = c - min(c, int(round(beat * sample_rate)))      # donde empieza el último golpe de A
+    if send_n <= 0 or not np.any(a[first:first + send_n]):
         return dry[:n].astype(np.float32), np.zeros((0, 2), dtype=np.float32)
-    send = dj_dsp.kill_low(a[c - send_n:c], sample_rate=sample_rate).astype(np.float64)
+    send = dj_dsp.kill_low(a[first:first + send_n], low_hz, sample_rate).astype(np.float64)
     r = min(int(round(ECHO_SEND_RAMP_S * sample_rate)), send_n // 2)
     if r:
         send[:r] *= dj_dsp._ramp(r, down=False)[:, None]
         send[send_n - r:] *= dj_dsp._ramp(r, down=True)[:, None]
-
+    wet = np.zeros((DROP_REPEATS * d + send_n, 2), dtype=np.float64)
     is_mono = np.array_equal(a[:, 0], a[:, 1])
-    tail_dur = 4.0
-    wet = dj_fx.tempo_delay(send, bpm=bpm or DEFAULT_BPM, beats=0.75, feedback=0.55,
-                            mix=0.8, ping_pong=not is_mono, ducking=0.25, tail_s=tail_dur,
-                            sample_rate=sample_rate).astype(np.float64)
-    if is_mono:
-        wet[:, 1] = wet[:, 0]
-
-    start = c - send_n
-    keep = min(len(wet), max(0, limit_frames - start))
+    for k in range(DROP_REPEATS):
+        side = (1.0, 1.0) if is_mono or k == 0 else ((1.0, DROP_SIDE) if k % 2 else (DROP_SIDE, 1.0))
+        wet[k * d:k * d + send_n] += ECHO_LEVEL * DROP_FEEDBACK ** k * send * np.asarray(side)
+    wet = _under(wet, a, c, b_after, bpm)
+    keep = min(len(wet), max(0, limit_frames - c))
     if keep < len(wet):
         wet = wet[:keep].copy()
         dj_fx._fade_out(wet, min(keep, int(round((FOLD_FADE_S if limit_frames <= n else dj_fx.TAIL_FADE_S) * sample_rate))))
-    total = max(n, start + len(wet))
-    full = np.zeros((total, 2), dtype=np.float64)
+    full = np.zeros((max(n, c + len(wet)), 2), dtype=np.float64)
     full[:n] = dry
-    full[start:start + len(wet)] += wet
-    if is_mono:
-        full[:, 1] = full[:, 0]
+    full[c:c + len(wet)] += wet
     return full[:n].astype(np.float32), full[n:].astype(np.float32)
 
 
-def _render_reverb_wash(dry, a, b, c: int, sample_rate: int, limit_frames: int):
-    """(mezcla, cola) para reverb_wash: aplica filtro paso alto y reverb envolvente creciente
-    a A antes de c, y deja que la cola de reverberación se extienda suavemente sobre B."""
+def _render_reverb_wash(dry, a, c: int, bpm, sample_rate: int, limit_frames: int, b_after):
+    """(mezcla, cola) para reverb_wash: en el último compás antes de c, A pierde los graves con un barrido y gana reverberación, y
+    desde c solo queda la cola, por debajo de B."""
     np = _np()
     n = len(dry)
-    beat = 60.0 / DEFAULT_BPM
-    check_n = min(c, int(round(ECHO_SEND_BEATS * beat * sample_rate)))
-    if c <= 0 or not np.any(a[:c]) or (check_n > 0 and not np.any(a[c - check_n:c])):
+    beat = 60.0 / (bpm if bpm and bpm > 0 else DEFAULT_BPM)
+    first = max(0, c - int(round(WASH_BEATS * beat * sample_rate)))
+    if c <= 0 or not np.any(a[max(first, c - int(round(beat * sample_rate))):c]):
         return dry[:n].astype(np.float32), np.zeros((0, 2), dtype=np.float32)
-    a_part = a[:c].astype(np.float64)
-    is_mono = np.array_equal(a[:, 0], a[:, 1]) and np.array_equal(b[:, 0], b[:, 1])
-    tail_dur = 4.0
-    washed = dj_fx.washout_reverb(a_part, decay_s=3.0, mix_start=0.1, mix_end=0.85,
-                                  tail_s=tail_dur, sample_rate=sample_rate).astype(np.float64)
-    if is_mono:
+    part = a[first:c].astype(np.float64)
+    washed = dj_fx.washout_reverb(part, decay_s=3.0, mix_start=0.0, mix_end=0.85, tail_s=4.0, sample_rate=sample_rate).astype(np.float64)
+    if np.array_equal(a[:, 0], a[:, 1]):
         washed[:, 1] = washed[:, 0]
-
-    wet_tail = washed[c:]
-    b_has_audio = np.any(b[c:] != 0, axis=1) if len(b) > c else np.array([False])
-    if np.any(b_has_audio):
-        b_last = c + int(np.max(np.where(b_has_audio)[0])) + 1
-        silence_limit = min(limit_frames, b_last + int(0.1 * sample_rate))
-    else:
-        silence_limit = c + int(0.1 * sample_rate)
-
-    effective_limit = min(limit_frames, silence_limit) if len(b) > 0 and not np.all(b[c:] != 0) else limit_frames
-
-    total = max(n, c + len(wet_tail))
-    full = np.zeros((total, 2), dtype=np.float64)
+    w = _sweep_dry_blend(len(part), int(FILTER_DRY_S * sample_rate), at_start=True)[:, None]
+    washed[:len(part)] = dj_cuts.no_louder(part * (1.0 - w) + washed[:len(part)] * w, part)
+    ra = min(int(round(CUT_A_RAMP_S * sample_rate)), len(part))
+    rest = _under(washed[len(part):], a, c, b_after, bpm).copy()
+    if ra:                                                  # la seca acaba en el corte; la reverberación sigue, ya al nivel de la cola
+        washed[len(part) - ra:len(part)] *= dj_dsp._ramp(ra, down=True)[:, None]
+        rest[:ra] *= dj_dsp._ramp(ra, down=False)[:len(rest), None]
+    keep = min(len(rest), max(0, limit_frames - c))
+    if keep < len(rest):
+        rest = rest[:keep].copy()
+        dj_fx._fade_out(rest, min(keep, int(round((FOLD_FADE_S if limit_frames <= n else dj_fx.TAIL_FADE_S) * sample_rate))))
+    full = np.zeros((max(n, c + len(rest)), 2), dtype=np.float64)
     full[:n] = dry
-    full[:c] = washed[:c]
-    ra = min(int(round(CUT_A_RAMP_S * sample_rate)), c)
-    if ra:
-        full[c - ra:c] *= dj_dsp._ramp(ra, down=True)[:, None]
-
-    keep_tail = min(len(wet_tail), max(0, effective_limit - c))
-    if keep_tail > 0:
-        full[c:c + keep_tail] += wet_tail[:keep_tail]
-
-    if is_mono:
-        full[:, 1] = full[:, 0]
-
+    full[first:c] = washed[:len(part)]
+    full[c:c + len(rest)] += rest
     return full[:n].astype(np.float32), full[n:].astype(np.float32)
 
 
@@ -344,7 +353,7 @@ def _render_vinyl_brake(dry, a, b, c: int, sample_rate: int):
         a_cut = a[:c]
         out[:c] = dj_fx.vinyl_brake(a_cut, duration_s=brake_dur, sample_rate=sample_rate)
     if c < n:
-        b_cut = b[c:]
+        b_cut = b[len(b) - (n - c):]            # en un corte B va en su propia línea (empieza en 0); en una mezcla, en la de A
         rb = min(int(round(CUT_B_RAMP_S * sample_rate)), len(b_cut))
         if rb > 0:
             b_cut = b_cut.copy()
@@ -354,12 +363,13 @@ def _render_vinyl_brake(dry, a, b, c: int, sample_rate: int):
 
 
 def render_typed_parts(a, b, plan: TransitionPlan, kind: str, bpm: float = None, sample_rate: int = SAMPLE_RATE,
-                       tail_s: float = None):
+                       tail_s: float = None, bpm_b: float = None, low_hz: float = dj_dsp.LOW_HZ, early_highs: float = 1.0):
     """(mezcla, cola) de la transición del tipo `kind`. Ver el docstring del módulo para la longitud de cada parte y cómo se
     encola la cola (se SUMA al cuerpo de B que sigue). `bpm`: el tempo de la mezcla (el de A; B ya va estirada a él), para el
     eco; sin él se supone 120. `tail_s`: máximo de cola en segundos (None = la que haga falta para que el eco caiga 60 dB;
-    0 = sin cola, el eco se baja a cero al final de la mezcla). La cola de los tipos que no son echo_out es (0, 2).
-    ValueError si el tipo no existe."""
+    0 = sin cola, el eco se baja a cero al final de la mezcla). `bpm_b`: tempo de B si no va estirada al de A (un corte).
+    `low_hz`: desde qué frecuencia suena la cola de echo_out y delay_drop (`wet_low_hz`). La cola de los tipos que no son echo_out es (0, 2).
+    `early_highs`: ver `dj_dsp.eq_swap_gains` y la función del mismo nombre. ValueError si el tipo no existe."""
     np = _np()
     _check_kind(kind)
     a = dj_dsp._to_stereo(a)
@@ -387,7 +397,8 @@ def render_typed_parts(a, b, plan: TransitionPlan, kind: str, bpm: float = None,
         if kind == TYPE_POP_MELODIC:
             return dj_dsp.render_pop_melodic(a, b, plan, sample_rate=sample_rate), empty
         if kind in EQ_TYPES:
-            return dj_dsp.render_eq_swap(a, b, plan, quick=kind == TYPE_EQ_QUICK, sample_rate=sample_rate), empty
+            return dj_dsp.render_eq_swap(a, b, plan, quick=kind == TYPE_EQ_QUICK, sample_rate=sample_rate,
+                                         early_highs=early_highs), empty
         c = _cut_point(plan, n, sample_rate)
         dry = _dry_cut(a.astype(np.float64), b.astype(np.float64), c, sample_rate)
         if kind == TYPE_CUT_BAR:
@@ -397,12 +408,13 @@ def render_typed_parts(a, b, plan: TransitionPlan, kind: str, bpm: float = None,
     limit = len(dry) + (10 ** 12 if tail_s is None else max(0, int(round(float(tail_s) * sample_rate))))
     if kind == TYPE_VINYL_BRAKE:
         return _render_vinyl_brake(dry, a_line, b, c, sample_rate), empty
+    b_after = b if cut else b[c:]
     if kind == TYPE_ECHO_OUT:
-        return _render_echo_out(dry, a_line, c, bpm, sample_rate, limit)
+        return _render_echo_out(dry, a_line, c, bpm, sample_rate, limit, b_after, low_hz)
     if kind == TYPE_DELAY_DROP:
-        return _render_delay_drop(dry, a_line, c, bpm, sample_rate, limit)
+        return _render_delay_drop(dry, a_line, c, bpm, sample_rate, limit, b_after, bpm_b if cut else None, low_hz)
     if kind == TYPE_REVERB_WASH:
-        return _render_reverb_wash(dry, a_line, b, c, sample_rate, limit)
+        return _render_reverb_wash(dry, a_line, c, bpm, sample_rate, limit, b_after)
     return dry.astype(np.float32), empty
 
 
@@ -435,11 +447,28 @@ def _pct(ratio) -> str:
     return f"{abs(ratio - 1.0) * 100:.1f} %".replace(".", ",")
 
 
+def early_highs(overlap) -> float:
+    """Cuánto se cruzan los agudos antes del cambio (`dj_dsp.eq_swap_gains`) según quién canta antes de él."""
+    if overlap is None or overlap["a_before"] < VOICES_S:
+        return 1.0
+    return 0.0 if overlap["b_before"] >= VOICES_S else 0.5
+
+
+def _overlap_problem(overlap) -> str:
+    """Lo que se pisaría en el cruce de medios según `overlap.measure`, o «» si nada (o si no se midió)."""
+    if overlap is None:
+        return ""
+    if overlap["voices"] >= VOICES_S:
+        return f"cantan las dos a la vez {mix_points.fmt_seconds(overlap['voices'])} en el cruce"
+    return "las notas de las dos chocan en el cruce" if overlap["clash"] >= CLASH_BAD else ""
+
+
 def choose_type(a_info: dict, b_info: dict, plan: TransitionPlan, bpm_a: float = None,
-                profile: str = None):
+                profile: str = None, heard: tuple = None, overlap: dict = None):
     """(tipo, motivo en español) para pasar de A a B con `plan` (el de `mix_planner.plan_transition`). `a_info` y `b_info`
     son las fichas de `mix_types` (duration_s o duration_ms, intro, outro, bpm, beatgrid, tone, energy; lo que falte cuenta
     como «no se sabe»). `bpm_a`: tempo de A si se sabe mejor que por la ficha. `profile`: 'club', 'radio' o 'chill'.
+    `heard`: en un corte, lo que dice el audio: (¿A se acaba sola ahí?, ¿B entra con bombo y bajo?); None si no se ha mirado.
     Nunca falla."""
     a_info = a_info if isinstance(a_info, dict) else {}
     b_info = b_info if isinstance(b_info, dict) else {}
@@ -460,6 +489,18 @@ def choose_type(a_info: dict, b_info: dict, plan: TransitionPlan, bpm_a: float =
     # 1. Plan de corte
     if is_cut:
         far = ratio is not None and abs(ratio - 1.0) > mix_planner.MAX_TEMPO_CHANGE + 1e-9
+        if heard is not None and tempo_a:
+            alone, base = heard
+            if alone:
+                return TYPE_CUT_BAR, "corte limpio: la que suena se acaba sola y se deja sonar su propia cola"
+            if not base:
+                if profile == "chill":
+                    return TYPE_REVERB_WASH, "salida con reverb: la que entra empieza sin base y la cola la envuelve"
+                return TYPE_ECHO_OUT, "eco de salida: la que entra empieza sin base y el eco del último golpe hace de puente"
+            if far or profile == "radio":
+                what = f"tempos a {_pct(ratio)}" if far else "perfil Radio"
+                return TYPE_DELAY_DROP, f"salida con delay: {what}; el último golpe se repite ya al tempo de la que entra"
+            return TYPE_CUT_BAR, "corte limpio en el compás: la que entra trae su base y sigue el pulso"
         if tempo_a and (far or abrupt):
             what = f"tempos a {_pct(ratio)}" if far else abrupt_note
             if (energy_a is not None and energy_a >= 0.75) or profile == "radio":
@@ -475,8 +516,11 @@ def choose_type(a_info: dict, b_info: dict, plan: TransitionPlan, bpm_a: float =
         doubts.append("no se sabe el tempo de las dos")
     elif abs(ratio - 1.0) > SAFE_TEMPO_CHANGE + 1e-9:
         doubts.append(f"hay que cambiar el tempo un {_pct(ratio)} (más del {round(SAFE_TEMPO_CHANGE * 100)} %)")
+    pisa = _overlap_problem(overlap)
     if doubts:
         if length <= SHORT_MIX_S + 1e-9:
+            if pisa:
+                return TYPE_EQ_QUICK, f"relevo rápido: {pisa}; " + "; ".join(doubts)
             return TYPE_BLEND, "mezcla corta: " + "; ".join(doubts)
         return TYPE_CUT_BAR, "corte en el compás (en vez de una mezcla larga): " + "; ".join(doubts)
 
@@ -498,15 +542,18 @@ def choose_type(a_info: dict, b_info: dict, plan: TransitionPlan, bpm_a: float =
     # 5. Tonos
     tone_a, tone_b = camelot.normalize(a_info.get("tone")), camelot.normalize(b_info.get("tone"))
     key_score = camelot.score(tone_a, tone_b)
-    if tone_a and tone_b and key_score <= camelot.SCORE_BAD:
+    if pisa and overlap["voices"] >= VOICES_S:
+        return TYPE_EQ_QUICK, f"relevo rápido: {pisa}"
+    if pisa or tone_a and tone_b and key_score <= camelot.SCORE_BAD:    # lo medido o la etiqueta: basta con que una avise
         fam_clash = dj_planner.classify_genre(a_info.get("genre"), bpm=tempo_a)
+        dissonance = pisa or f"disonancia tonal ({tone_a} vs {tone_b})"
         if fam_clash == dj_planner.GENRE_HIPHOP:
-            return TYPE_VINYL_BRAKE, f"freno de vinilo: disonancia tonal ({tone_a} vs {tone_b}), corte limpio con vinyl brake"
+            return TYPE_VINYL_BRAKE, f"freno de vinilo: {dissonance}, corte limpio con vinyl brake"
         if fam_clash == dj_planner.GENRE_REGGAETON:
-            return TYPE_ECHO_OUT, f"eco de salida: disonancia tonal ({tone_a} vs {tone_b}), corte con eco rítmico para disolver choque"
+            return TYPE_ECHO_OUT, f"eco de salida: {dissonance}, corte con eco rítmico para disolver choque"
         if energy_a is not None and energy_a >= 0.75 and (energy_a - (energy_b or 0.5)) > 0.2:
-            return TYPE_REVERB_WASH, f"washout con reverb: los tonos chocan ({tone_a} y {tone_b}) y la reverb disuelve la disonancia"
-        return TYPE_EQ_QUICK, f"relevo rápido: los tonos chocan ({tone_a} y {tone_b}); se cruza el ritmo y las melodías casi no coinciden"
+            return TYPE_REVERB_WASH, f"washout con reverb: {dissonance} y la reverb disuelve la disonancia"
+        return TYPE_EQ_QUICK, f"relevo rápido: {pisa or f'los tonos chocan ({tone_a} y {tone_b})'}; se cruza el ritmo y las melodías casi no coinciden"
     if key_score < camelot.SCORE_GOOD:
         what = f"tonos que encajan a medias ({tone_a} y {tone_b})" if tone_a and tone_b else "no se sabe el tono de las dos"
         if length > LONG_MIX_S + 1e-9:

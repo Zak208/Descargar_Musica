@@ -139,8 +139,8 @@ outs, halt = [], threading.Event()
 
 def audio_thread():
     while not halt.is_set():
-        outs.append(r.eng.pull(1024))      # muy por encima del tiempo real
-        time.sleep(0.0003)
+        outs.append(r.eng.pull(1024))      # unas 15 veces el tiempo real (más rápido, el bucle pasa mientras se prepara la mezcla)
+        time.sleep(0.001)
 
 
 th = threading.Thread(target=audio_thread)
@@ -151,7 +151,7 @@ while time.monotonic() - t0 < 40.0 and advs < 3:
     advs += bool(st["advanced"])
     seen_loop = max(seen_loop, st.get("loop_bars", 0))
     now = time.monotonic() - t0
-    if now - last > 0.4:
+    if now - last > 0.8:                   # algo menos de lo que cuesta preparar una mezcla (1 s): si no, no se llega a ninguna
         last, k = now, k + 1
         r.sess.replan(force=(k % 3 == 0))
         if k % 4 == 0:

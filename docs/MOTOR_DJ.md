@@ -349,11 +349,11 @@ transiciones): un solo cambio de canción en cada paso, la que tocaba, sin que s
 de B (su arranque) pueden diferir mucho, y los cortes, el corte en el compás y el eco lo dejan oír (hasta 18 dB). La sesión
 hace lo que un DJ con el mando de ganancia:
 
-- Mide el nivel de 400 ms a cada lado del momento en que entra B (sin contar los bloques de 50 ms por debajo de -50 dBFS) y
-  sube o baja B (de -12 a +6 dB, sin que su pico pase de 0,98). En un corte, lo que falte lo pone el final de A, llevado a su
+- Mide el nivel percibido (LUFS) de los 3 s de cada lado del momento en que entra B, sin contar el silencio (hasta la 1.29.0 eran
+  400 ms, que miden un golpe y no el nivel), y sube o baja B (de -12 a +6 dB, sin que su pico pase de 0,98). En un corte, lo que falte lo pone el final de A, llevado a su
   ganancia (de -12 a +6 dB) en sus últimos 2 s con una curva de coseno en dB; para eso la pieza de A del corte pasa de 0,5 a
-  2 s. En una mezcla solo se sube B y solo desde 6 dB de diferencia: bajarla destaparía el final de A.
-- La ganancia de B vuelve a 1,0 en 8 s desde que B domina (coseno en dB). Se aplica a copias: el trozo de B de la mezcla y un
+  2 s. En una mezcla solo se sube B y solo desde 2 dB de diferencia (antes 6): bajarla destaparía el final de A.
+- La ganancia de B vuelve a 1,0 en 16 s desde que B domina (coseno en dB), o antes si B sube por su cuenta (`_hold_back`). Se aplica a copias: el trozo de B de la mezcla y un
   trozo «entry» con el principio del cuerpo de B (como la cola del eco). El cuerpo de B no se toca y la ganancia de volumen
   igualado de la canción no cambia.
 - El corte no cae cuando A se está apagando (sus últimos 400 ms, 6 dB o más por debajo de los 6 s de antes): se adelanta
@@ -386,7 +386,7 @@ un caso real, con niveles de 50 ms). El diagnóstico separa las dos cosas y da l
 lado, sin silencio) y lo brusco que no sea ese cambio (el puntuador con el cambio de A a B ya contado como esperado). La fila
 «puntuador tal cual» da también la cifra sin esa separación. Además, el puntuador recibe los trozos tal como entraron en la
 mezcla, con su ganancia, que es lo que pide su documentación. Pruebas: `pruebas/prueba_motor_ganancia.py`. Que la vuelta
-de 8 s no se note es una hipótesis: no se ha oído.
+de 16 s no se note es una hipótesis: no se ha oído.
 
 ### Rampa de vuelta al tempo original (`EngineSession(tempo_ramp=True)`, activa por defecto)
 
@@ -452,15 +452,15 @@ estribillos de ninguna, decide el planificador de antes.
 | Lo que cuesta | Peso |
 |---|---|
 | B entra con su estribillo ya empezado (`W_B_LATE`) | 40 |
-| A pierde el mando en mitad de un estribillo (`W_INSIDE`) | 14 |
-| A se va cuando empieza otro estribillo (`W_TEASE`) | 12 |
-| Partir una frase cantada (`W_LINE`) | 7 |
-| Saltarse un estribillo de B / de A (`W_B_MISSED`, `W_UNHEARD`) | 6 / 9 |
+| A pierde el mando en mitad de un estribillo (`W_INSIDE`) | 30 |
+| A se va cuando empieza otro estribillo (`W_TEASE`) | 25 |
+| Partir una frase cantada de A (`W_LINE`) / entrar a mitad de una de B (`W_LINE_B`) | 7 / 4 |
+| Saltarse un estribillo de B / de A (`W_B_MISSED`, `W_UNHEARD`) | 6 / 14 |
 | Irse antes del 70 % de la canción (`W_EARLY`; antes del 60 % no se prueba, `EARLIEST`) | 40 por la parte que falta |
 | Tapar el estribillo de A o de B, por segundo | 2 a 3 |
 | Quedarse sin bajo, por segundo; las dos voces a la vez, por segundo | 2; 1 |
 | Bajón de volumen, por segundo y por lo que falta (`W_FADED`) | 20 |
-| Un corte con tempos compatibles tiene que mejorar la mezcla en más de (`CUT_MARGIN`) | 30 |
+| Un corte con tempos compatibles tiene que mejorar la mezcla en más de (`CUT_MARGIN`) | 25 |
 
 Los pesos se buscaron con la mitad de las canciones y se comprobaron con la otra mitad. Si A se apaga antes de tiempo, el motor vuelve a elegir
 el momento (`dj_engine._away_from_silence`) como si la canción acabara donde deja de sonar con fuerza, en vez de solo adelantarlo, que lo
@@ -484,6 +484,68 @@ estribillo empezado, de 4 a 0; bajones de más de 6 dB, de 4 a 8 (el peor, de 11
 **Lo que falta:** sin letra la mejora es pequeña, hay más cortes y los bajones de volumen han empeorado algo.
 
 Pruebas: `pruebas/prueba_estudio_mezcla.py`.
+
+### Un solo pulso, cortes, voces y volumen (2026-12, activos por defecto)
+
+Revisión de 60 mezclas reales midiendo el audio (nadie las ha oído todavía). Lo que fallaba, de más a menos, y dónde está el arreglo:
+
+**1. Dos ritmos a la vez (`beatgrid`, `tempo.same_pulse`, `track_analysis.VERSION = 3`).** El estimador rápido (`tempo`) se confundía por
+3:4, 3:2 o 5:8 en 5 de 37 canciones, y la rejilla se fiaba de él. Ahora la rejilla solo acepta esa pista si encaja casi tan bien como el
+mejor tempo (`HINT_SHARE`), el tempo exacto sale de poner en fase todos los tramos (`_steady_line`), el primer golpe del compás tiene en
+cuenta dónde cambia el bajo (`SECTION_WEIGHT`) y el BPM de la ficha es el de la rejilla. Cada canción se vuelve a analizar una vez. Si de
+una de las dos no se conocen los compases, corte limpio: mezclar a ciegas cruza dos ritmos.
+
+Hay canciones que cambian de tempo a mitad (dos de 37: de 98 a 108 y de 103 a 110). `beatgrid.sides` mira aparte el principio y el final, y
+si su pulso no es el general (entre un 1,2 y un 12 %; más sería otra lectura del mismo ritmo) guarda esas rejillas (`beat_sides`). El
+motor usa la del final para la que sale y la del principio para la que entra (`EngineSession._info`). El orden de la sesión y el dibujo de
+la mesa siguen usando el tempo general.
+
+**2. El orden de la sesión (`dj_planner`).** El coste de cada enlace pregunta qué transición saldría de verdad (`pair_note`): un corte por
+tempo, un choque de tonos o una mezcla que el puntuador tiraría cuestan; repetir artista (`COST_REPEAT`) y salirse de la curva de energía
+(`COST_ENERGY`), también. El orden se pule con recocido (`_polish`).
+
+**3. El momento (`mix_study`).** Las frases salen de los límites de verdad de la canción (`_phrases`), no de contar de 8 en 8 desde el
+primer golpe.
+
+**4. Los cortes (`dj_cuts`).** Caen justo antes de un golpe que existe en el audio. B entra en su siguiente comienzo de compás o con su
+anacrusa. Si A se acaba sola se la deja cerrar su compás y sonar su cola, sin efecto (si solo baja un momento antes de una bajada, se corta
+antes de ese bajón). Un efecto nunca suena más fuerte que A sola ni tapa la entrada de B, y se
+quita si no hace más suave el cambio.
+
+**5. Dos voces a la vez (`overlap`).** Se mide en el audio del tramo que se va a solapar si cantan las dos y si chocan sus notas. Si
+cantan las dos, relevo rápido y los agudos de B esperan (`early_highs`).
+
+**6. Volumen y ecualización (`dj_dsp.eq_fit`, `ear_level`).** El cruce de cada banda se mueve a donde cada canción tiene esa banda. Sacar
+el cambio de graves de la frase cuesta mucho (`FIT_LOW_COST`): solo pasa si evita un hoyo claro (A sin bajo, B callada). No tiene tope a propósito: con uno de dos compases volvían esos huecos. `plan.bass_swap_s` se actualiza con el
+momento real, que es el que dibuja la mesa. Con el relevo ajustado, el puntuador ligero ya no comprueba el salto de volumen (daba falsos).
+
+Medido con parejas que no se habían usado para ajustar nada (24 cambios, las mismas parejas en las dos columnas):
+
+| | 1.29.0 | Ahora |
+|---|---|---|
+| Bajón de volumen típico | 1,4 dB | 0,5 dB |
+| Peor bajón | 8,2 dB | 2,7 dB |
+| Bajones de más de 3 dB | 3 | 0 |
+| Saltos de volumen de más de 3 dB | 4 | 1 |
+| Cortes | 12 | 15 |
+
+Los cortes suben con las mismas parejas porque ahora se sabe que sus tempos no casan. En sesiones enteras, con el orden nuevo, bajan de 14,0
+a 8,0 por sesión (20 sesiones). Las parejas son nuevas, pero las 37 canciones son las mismas con las que se ajustó.
+
+**A ciegas.** Seis agentes compararon los clips sin saber de qué versión era cada uno. Miden el audio, no lo oyen, y usan medidas parecidas
+a las que guiaron los arreglos: el oído de una persona sigue pendiente.
+
+| Quién | Preferido | Nota media | Menos de 5 |
+|---|---|---|---|
+| Ritmo / música / sonido, 24 parejas | la nueva en 22 / 23 / 23 | de 4,9 a 7,7 | de 8 / 16 / 9 a 0 |
+| Sesiones, 48 clips sueltos | | de 5,5 a 7,0 | de 7 a 0 |
+| Últimos retoques (tempo por extremos y cierre de compás), 13 parejas | los retoques en 12 / 11 | de 6,3 a 7,8 | 0 |
+
+**Lo que falta:** casi todas las mezclas son ya relevos rápidos (menos variedad); en algunas B entra con su estribillo empezado porque su
+ritmo cae más tarde; el primer golpe del compás es dudoso en alguna canción. Preparar una mezcla cuesta unos 0,6 s más (de 1,1 a 1,8 s con 32 s de mezcla), en el
+hilo de trabajo y mucho antes de que suene.
+
+Pruebas: `prueba_pulso.py`, `prueba_cortes.py`, `prueba_solape.py`, `prueba_planificador.py`, `prueba_motor_ganancia.py`.
 
 ### La mesa (`ui/dj_page.py`, `ui/dj_deckwave.py`)
 

@@ -30,9 +30,9 @@ for typed in (False, True):
     st = r.start()
     plan = st["plan"]
     c, bs = round(plan.a_start_s * SR), round(plan.b_start_s * SR)
-    check(f"corte (typed={typed}): A se corta donde deja de sonar y B entra donde empieza a sonar "
+    check(f"corte (typed={typed}): A se corta donde deja de sonar y B entra en su primer compás con sonido "
           f"({plan.a_start_s} s y {plan.b_start_s} s; {plan.reason.split('; ')[-1][:70]})",
-          plan.kind == KIND_CUT and 49.7 <= plan.a_start_s <= 50.0 and 1.68 <= plan.b_start_s <= 1.7 and "corte movido" in plan.reason)
+          plan.kind == KIND_CUT and 49.7 <= plan.a_start_s <= 50.0 and 3.15 <= plan.b_start_s <= 3.25 and "corte movido" in plan.reason)
     r.pull_to(c + 3 * SR)
     out = r.audio()
     gap = longest_gap_ms(out[c - 2 * SR:c + 2 * SR])

@@ -23,15 +23,18 @@ que queda (los puestos que faltan frente a las canciones que faltan): así lo qu
 
 Primero es un algoritmo voraz (la mejor siguiente en cada paso), que se mete en callejones sin salida: las canciones fuertes
 quedan para el final y, si sus tempos no casan entre sí, cada salto es un corte. Por eso después hay un **repaso** (`_polish`): prueba
-a intercambiar canciones, dar la vuelta a tramos cortos o mover una canción unos puestos, y se queda con el cambio si no sube el
-coste (cortes por tempo, artista repetido, tono, género, tempo y lo lejos que queda cada canción de la energía que pide su puesto,
-con un margen libre). Así salen «familias de tempo» (rampas suaves de 85 a 110 BPM, por ejemplo) sin romper la curva.
+a intercambiar canciones, dar la vuelta a tramos o mover bloques, y se queda con lo que baja el coste: cortes por tempo, mezclas que
+`transition_scorer` descartaría (el motor las cambia por un corte), la nota que les pone a las demás, artista repetido, género y lo
+lejos que queda cada canción de la energía que pide su puesto. Así salen «familias de tempo» (rampas suaves de 85 a 110 BPM, por
+ejemplo) sin romper la curva. El coste de `mix_study` no entra a propósito: en 411 parejas reales, el 96 % de lo que varía es «lo que
+cuesta salir de A» más «lo que cuesta entrar en B», y eso se paga igual en cualquier orden que use todas las canciones.
 
 Para que una biblioteca enorme se ordene en una fracción de segundo (se hace en el hilo de la interfaz): en cada paso se mira
 solo una muestra al azar de las canciones que quedan, solo se ordenan las primeras 400 (el resto va detrás, al azar), el repaso
 tiene un tope de intentos y la curva de energía se repite cada 80 canciones, que es más o menos una noche, en vez de estirarse
 por toda la biblioteca. Sin Qt ni numpy: son listas de datos."""
 import bisect
+import functools
 import math
 import random
 import re
@@ -39,9 +42,11 @@ import unicodedata
 from collections import namedtuple
 
 from services import camelot, mix_planner
+from services.mix_types import KIND_BLEND, TransitionPlan
 
-# ref es lo que se devuelve ordenado (la ficha de la canción); el resto son los datos con los que se decide el orden
-Track = namedtuple("Track", "ref bpm tone tone_conf energy genre artist")
+# ref es lo que se devuelve ordenado (la ficha de la canción); el resto son los datos con los que se decide el orden. `grid`: la
+# confianza de su rejilla de golpes (0 si no tiene una que valga: no se le pueden cuadrar los golpes; None si no se sabe)
+Track = namedtuple("Track", "ref bpm tone tone_conf energy genre artist grid", defaults=(None,))
 
 # Curva de energía de una sesión de fiesta (progreso 0 a 1, energía 0 a 1): calentar, subir, pico, respiro y volver a subir
 PARTY_CURVE = ((0.0, 0.30), (0.12, 0.45), (0.35, 0.75), (0.55, 0.92), (0.70, 0.60), (0.82, 0.85), (1.0, 0.95))
@@ -67,12 +72,18 @@ _TIER_OF = {(0, True, False): 0, (1, True, False): 1, (0, False, False): 2, (0, 
             (1, True, True): 5}
 _TIERS = 7
 JUMP_PENALTY = 0.5              # si hay que cortar por tempo, castigo por cada unidad de salto (en logaritmo): mejor uno pequeño
-# repaso (`_polish`): coste de cada salto (un corte por tempo, repetir artista, cambio de tempo dentro del ±8 % (0,2 en el
-# borde), tono que choca, otro género) y de cada puesto (energía fuera de su sitio más allá del margen, al cuadrado: mejor
-# muchas un poco fuera que una muy fuera); intentos por canción y tope total, y largo de los tramos que se mueven
-COST_CUT, COST_REPEAT, COST_TEMPO, COST_KEY, COST_GENRE = 1.5, 1.0, 0.2, 0.3, 0.1
-COST_ENERGY, ENERGY_SLACK = 15.0, 0.1
-POLISH_TRIES, POLISH_BUDGET, NEAR_SWAP = 60, 8000, 4
+# repaso (`_polish`): coste de cada salto y de cada puesto. Un corte por tempo; una mezcla que `transition_scorer` descartaría (el
+# motor la cambia por un corte); la nota que ese mismo puntuador le pone a la mezcla (tempo, tono, rejillas, energía); mezclar sin
+# saber el tempo de alguna; repetir artista; otro género. Y la energía fuera de su sitio más allá del margen, al cuadrado: mejor
+# muchas un poco fuera que una muy fuera
+COST_CUT, COST_DISCARD, COST_NOTE, COST_BLIND, COST_REPEAT, COST_GENRE = 8.0, 5.0, 2.0, 1.5, 5.0, 0.2
+COST_KEY, COST_CUT_KEY = 2.0, 0.4    # tonos que chocan: en una mezcla, y en un corte (casi no coinciden: poco)
+COST_ENERGY, ENERGY_SLACK = 30.0, 0.1
+COST_NOISE = 0.3                # azar que se suma a cada pareja, para que cada sesión salga distinta
+SCORED_MIX_S = 10.0             # duración de la mezcla que se puntúa (lo que se descarta no depende de ella)
+POLISH_TRIES, POLISH_BUDGET = 400, 8000     # intentos por canción y tope
+NEAR_SWAP, BLOCK = 20, 10      # largo de los tramos a los que se da la vuelta y de los bloques que cambian de sitio
+HEAT = 3.0                      # al principio se aceptan cambios algo peores (menos si hay pocos intentos por canción): ver `_polish`
 _LN2 = math.log(2.0)
 # cambio de tempo (en logaritmo, ver `tempo_step`) que `mix_planner` todavía mezcla: su ±8 % aplicado a la que entra
 _STEP_UP, _STEP_DOWN = math.log(1.0 + mix_planner.MAX_TEMPO_CHANGE), -math.log(1.0 - mix_planner.MAX_TEMPO_CHANGE)
@@ -163,12 +174,15 @@ def mixable(a, b) -> bool:
     return step is None or -_STEP_UP <= step <= _STEP_DOWN
 
 
+_tone_score = functools.lru_cache(maxsize=4096)(camelot.score)       # se pregunta miles de veces por los mismos pares de tonos
+
+
 def key_fit(a: Track, b: Track) -> float:
     """Compatibilidad de tonos (rueda Camelot) llevada hacia lo neutro si alguno de los dos tonos es poco fiable."""
     if not a.tone or not b.tone:
         return NEUTRAL
     trust = min(1.0, min(a.tone_conf or 0.0, b.tone_conf or 0.0) / KEY_CONFIDENT)
-    return NEUTRAL + (camelot.score(a.tone, b.tone) - NEUTRAL) * trust
+    return NEUTRAL + (_tone_score(a.tone, b.tone) - NEUTRAL) * trust
 
 
 # Familias de género canónicas para el modo DJ profesional
@@ -205,10 +219,12 @@ def classify_genre(text, bpm=None) -> str:
     return ""
 
 
+@functools.lru_cache(maxsize=4096)
 def _genre(text) -> str:
     return str(text or "").lower().replace("/", ";").replace(",", ";").split(";")[0].strip()
 
 
+@functools.lru_cache(maxsize=4096)
 def genre_fit(a, b) -> float:
     ga, gb = _genre(a), _genre(b)
     if not ga or not gb:
@@ -219,6 +235,14 @@ def genre_fit(a, b) -> float:
     if fam_a and fam_b and fam_a == fam_b:
         return 0.85
     return OTHER_GENRE
+
+
+def track_from(ref, info: dict, bpm=None) -> Track:
+    """La ficha para el orden a partir de la del análisis (o de la que recibe `mix_planner`). `bpm`: el puesto a mano, si lo hay."""
+    grid = info.get("beatgrid")
+    return Track(ref, bpm or info.get("bpm"), info.get("tone") or None, info.get("tone_conf") or 0.0,
+                 info.get("energy") if info.get("loudness_db") is not None else None, info.get("genre") or "", info.get("artist") or "",
+                 None if "beatgrid" not in info else grid.confidence if grid is not None else 0.0)
 
 
 def _artist(text) -> str:
@@ -331,83 +355,118 @@ def plan(tracks, previous=None, start_index: int = 0, total: int = None, rng=Non
     return ordered + remaining
 
 
+def _sheet(t: Track) -> dict:
+    """Lo que mira de una canción `transition_scorer.score_plan`: sin saber si tiene rejilla, se supone que sí; y que la mezcla cabe."""
+    return {"duration_s": 60.0 * SCORED_MIX_S, "tone": t.tone, "tone_conf": t.tone_conf, "energy": t.energy,
+            "beat_bpm": 1.0, "beat_conf": 1.0 if t.grid is None else t.grid}
+
+
+def pair_note(a: Track, b: Track) -> dict:
+    """Lo que `transition_scorer.score_plan` dirá de la mezcla de `a` a `b`, antes de planificarla. No depende del momento que elija
+    `mix_study`, solo de las dos canciones, así que cuesta microsegundos en vez de milisegundos."""
+    from services import transition_scorer               # aquí: al importar el planificador no hace falta
+    ratio = mix_planner.tempo_ratio(a.bpm, b.bpm) or 1.0
+    return transition_scorer.score_plan(_sheet(a), _sheet(b), TransitionPlan(0.0, 0.0, SCORED_MIX_S, ratio, None, KIND_BLEND, ""))
+
+
+def _link_cost(a: Track, b: Track) -> float:
+    """Lo que cuesta que `a` y `b` vayan seguidas (ver las constantes COST_*), en el peor de los dos sentidos: apenas cambia de uno a
+    otro, y así dar la vuelta a un tramo del orden solo toca los dos saltos de sus puntas."""
+    step = tempo_step(a.bpm, b.bpm)
+    if step is not None and abs(step) > min(_STEP_UP, _STEP_DOWN):
+        cost = COST_CUT + COST_CUT_KEY * (1.0 - key_fit(a, b))
+    else:
+        found = pair_note(a, b) if step is None or step < 0 else pair_note(b, a)
+        cost = COST_KEY * (1.0 - key_fit(a, b)) + COST_NOTE * (1.0 - found["score"])
+        if found["verdict"] == "descartar":
+            cost += COST_DISCARD
+        if step is None:
+            cost += COST_BLIND
+    artist, ga, gb = _artist(a.artist), _genre(a.genre), _genre(b.genre)
+    if artist and artist == _artist(b.artist):
+        cost += COST_REPEAT
+    return cost + (COST_GENRE if ga and gb and ga != gb else 0.0)
+
+
 def _polish(ordered, previous, wanted, rank, rng) -> list:
-    """Repaso del orden voraz: prueba a intercambiar canciones (al azar, sobre todo vecinas) y se queda con el cambio si el
-    coste total no sube. El coste de cada salto: un corte por tempo (lo que `mix_planner` no mezcla), repetir artista, lo que
-    cambia el tempo aunque se pueda mezclar, el tono y el género; y el de cada puesto, lo lejos que queda su energía de la que
-    pide la curva (con un margen libre). Así se arreglan los callejones sin salida del voraz (la última canción fuerte que
-    no encaja en tempo con ninguna) sin romper la curva."""
+    """Repaso del orden voraz: prueba a intercambiar canciones, dar la vuelta a tramos y cambiar bloques de sitio. Se queda con el
+    cambio si el coste baja y, al principio, a veces aunque suba un poco (recocido): así se sale de los callejones, como una familia
+    de tempo partida en dos. Devuelve el mejor orden que ha visto. El coste de cada salto, en `_link_cost`; el de cada puesto, lo
+    lejos que queda su energía de la que pide la curva, con un margen libre."""
     n = len(ordered)
     if n < 3:
         return ordered
-    items = ([previous] if previous is not None else []) + list(ordered)
-    fixed = len(items) - n                       # la que suena (si la hay) no se mueve
-    logs = [math.log(t.bpm) if t.bpm else None for t in items]
-    artists = [_artist(t.artist) for t in items]
-    genres = [_genre(t.genre) for t in items]
-    energies = [rank(t.energy) for t in items]
-    size = len(items)
-    cache = {}
+    items = list(ordered) + ([previous] if previous is not None else [])       # la que suena (si la hay) no se mueve
+    ranks = [rank(t.energy) for t in ordered]
+    links, spots = {}, {}
 
     def link(a, b):
-        key = a * size + b
-        cost = cache.get(key)
+        """Coste del salto entre dos canciones (-1: no hay ninguna, es el principio o el final de la lista)."""
+        if a < 0 or b < 0:
+            return 0.0
+        key = (a, b) if a < b else (b, a)
+        cost = links.get(key)
         if cost is None:
-            cost = COST_KEY * (1.0 - key_fit(items[a], items[b]))
-            if logs[a] is not None and logs[b] is not None:
-                change = logs[b] - logs[a]
-                change = min((change, change - _LN2, change + _LN2), key=abs)
-                cost += COST_TEMPO * abs(change) / _STEP_UP if -_STEP_UP <= change <= _STEP_DOWN else COST_CUT
-            else:                                # se mezcla, pero sin igualar el ritmo: ni bien ni mal (no es un comodín)
-                cost += COST_CUT * NEUTRAL
-            if artists[a] and artists[a] == artists[b]:
-                cost += COST_REPEAT
-            if genres[a] and genres[b] and genres[a] != genres[b]:
-                cost += COST_GENRE
-            cache[key] = cost
+            cost = _link_cost(items[a], items[b]) + COST_NOISE * rng.random()
+            if key[1] == n and _artist(items[a].artist) == _artist(items[b].artist) != "":
+                cost += COST_REPEAT              # detrás de la que ya suena se nota más: es lo próximo que se oye
+            links[key] = cost
         return cost
 
-    def spot(position, item):
-        energy = energies[item]
-        if energy is None:
-            return 0.0
-        return COST_ENERGY * max(0.0, abs(energy - wanted[position - fixed]) - ENERGY_SLACK) ** 2
+    def spot(place, item):
+        cost = spots.get((place, item))
+        if cost is None:
+            off = 0.0 if ranks[item] is None else max(0.0, abs(ranks[item] - wanted[place]) - ENERGY_SLACK)
+            cost = spots[place, item] = COST_ENERGY * off * off
+        return cost
 
-    def stretch(i, j):
-        """Coste de los puestos i..j y de los saltos que los tocan."""
-        return (sum(link(seq[k - 1], seq[k]) for k in range(max(1, i), min(size, j + 2)))
-                + sum(spot(p, seq[p]) for p in range(i, j + 1)))
-
-    seq = list(range(size))
-    for _ in range(min(POLISH_TRIES * n, POLISH_BUDGET)):
-        i = rng.randrange(fixed, size)
-        move = rng.random()
-        if move < 0.5:                           # intercambiar dos (cualquiera): solo cambian sus saltos y sus puestos
-            j = rng.randrange(fixed, size)
-            if i == j:
+    # la lista lleva un puesto de más por cada lado (la que suena, si la hay, y nada al final): seq[k] ocupa el puesto k - 1
+    seq = [n if previous is not None else -1, *range(n), -1]
+    best, now, lowest = seq[:], 0.0, 0.0
+    tries = min(POLISH_TRIES * n, POLISH_BUDGET)
+    hot = HEAT * tries / (POLISH_TRIES * n)
+    for turn in range(tries):
+        i, move = rng.randint(1, n), rng.random()
+        if move < 0.3:                           # intercambiar dos cualesquiera
+            j = rng.randint(1, n)
+            if j < i:
+                i, j = j, i
+            if j - i < 2:
                 continue
-            i, j = min(i, j), max(i, j)
-            links = {k for k in (i, i + 1, j, j + 1) if 1 <= k < size}
-            before = sum(link(seq[k - 1], seq[k]) for k in links) + spot(i, seq[i]) + spot(j, seq[j])
-            seq[i], seq[j] = seq[j], seq[i]
-            after = sum(link(seq[k - 1], seq[k]) for k in links) + spot(i, seq[i]) + spot(j, seq[j])
-            if after > before + 1e-12:
-                seq[i], seq[j] = seq[j], seq[i]
-            continue
-        j = i + rng.randint(1, NEAR_SWAP)        # un tramo corto: darle la vuelta o mover una canción dentro de él
-        if j >= size:
-            continue
-        old = seq[i:j + 1]
-        before = stretch(i, j)
-        if move < 0.75:
-            seq[i:j + 1] = old[::-1]
-        elif move < 0.875:
-            seq[i:j + 1] = old[1:] + old[:1]
+            a, b = seq[i], seq[j]
+            change = (link(seq[i - 1], b) + link(b, seq[i + 1]) + link(seq[j - 1], a) + link(a, seq[j + 1])
+                      - link(seq[i - 1], a) - link(a, seq[i + 1]) - link(seq[j - 1], b) - link(b, seq[j + 1])
+                      + spot(i - 1, b) + spot(j - 1, a) - spot(i - 1, a) - spot(j - 1, b))
+            new = None
         else:
-            seq[i:j + 1] = old[-1:] + old[:-1]
-        if stretch(i, j) > before + 1e-12:
-            seq[i:j + 1] = old
-    return [items[k] for k in seq[fixed:]]
+            if move < 0.65:                      # dar la vuelta a un tramo
+                j = min(n, i + rng.randint(1, NEAR_SWAP))
+                old = seq[i:j + 1]
+                new = old[::-1]
+                change = 0.0
+            else:                                # un bloque adelanta unos puestos (o, visto al revés, el de al lado los atrasa)
+                k = i + rng.randint(1, BLOCK)    # primer puesto del segundo bloque
+                j = min(n, k + rng.randint(0, NEAR_SWAP))
+                if j < k:
+                    continue
+                old = seq[i:j + 1]
+                new = seq[k:j + 1] + seq[i:k]
+                change = link(seq[j], seq[i]) - link(seq[k - 1], seq[k])
+            if j <= i:
+                continue
+            change += link(seq[i - 1], new[0]) + link(new[-1], seq[j + 1]) - link(seq[i - 1], old[0]) - link(old[-1], seq[j + 1])
+            for place, (x, y) in enumerate(zip(new, old), i - 1):
+                change += spot(place, x) - spot(place, y)
+        if change > 1e-12 and rng.random() >= math.exp(-change / (hot * (1.0 - turn / tries) ** 2 + 1e-9)):
+            continue
+        if new is None:
+            seq[i], seq[j] = b, a
+        else:
+            seq[i:j + 1] = new
+        now += change
+        if now < lowest - 1e-9:
+            lowest, best = now, seq[:]
+    return [ordered[k] for k in best[1:-1]]
 
 
 RETARGET_SHIFT = 0.30           # «más / menos energía»: cuánto se mueve la posición de energía pedida respecto a la que suena

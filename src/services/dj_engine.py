@@ -35,12 +35,14 @@ Cómo suena una canción A y cómo se pasa a la siguiente B (todo a precisión d
     calla (entra donde empieza a sonar); con corte en el compás o eco, el corte se mueve al compás más cercano en que suenan
     las dos. Si aun así el corte en el compás deja un hueco, se cambia por la mezcla (la otra canción lo tapa).
   * Ganancia de entrada (`entry_gain=True`, lo normal; ver docs/MOTOR_DJ.md): el volumen igualado es el de la canción entera,
-    pero lo último de A y lo primero de B pueden sonar muy distintos. Se mide el nivel de 400 ms a cada lado del momento en
-    que entra B (sin contar el silencio) y B se sube o se baja (de -12 a +6 dB); en un corte, lo que falte lo pone el final de
-    A, llevado en sus últimos 2 s. La ganancia de B vuelve a 1,0 en 8 s (coseno en dB), sobre copias: el cuerpo de B no se
-    toca. En una mezcla solo se sube B y solo desde 6 dB de diferencia. Un corte tampoco cae cuando A se está apagando (va
-    antes del apagado) ni hace entrar a B por una arrancada muy callada; y una mezcla que pisaría el silencio final de A se
-    adelanta.
+    pero lo último de A y lo primero de B pueden sonar muy distintos. Se mide el nivel percibido (LUFS) de 3 s a cada lado del
+    momento en que entra B y B se sube o se baja (de -12 a +6 dB; puede entrar hasta 2 dB más fuerte); en un corte, lo que falte
+    lo pone el final de A, llevado en sus últimos 2 s. La ganancia de B vuelve a 1,0 en 16 s (coseno en dB), o antes si B sube
+    sola (`_hold_back`), sobre copias: el cuerpo de B no se toca. En una mezcla solo se sube B y solo desde 2 dB de diferencia. Un
+    corte tampoco cae cuando A se está apagando (va antes del apagado) ni hace entrar a B por una arrancada muy callada; y una
+    mezcla que pisaría el silencio final de A se adelanta.
+  * Relevo ajustado al audio (`dj_dsp.eq_fit`): en las mezclas por bandas y en la mezcla corta, los agudos de A no se van hasta que
+    B los tiene, y el bajo (y, como mucho un compás, los medios) cambia en el compás en que menos hueco queda.
   * Rampa de tempo (`tempo_ramp=True`, lo normal; ver docs/MOTOR_DJ.md): tras una mezcla con B estirada, B vuelve a su tempo
     en `RAMP_S` segundos de forma continua (una sola pasada de rubberband, sin empalmes por medio) y al final se une a su
     cuerpo original en el punto exacto que da la correlación de los dos (`_ramp_align`). Si el cargador no sabe hacer rampas,
@@ -102,13 +104,15 @@ import queue as _queue
 import threading
 import time
 
-from services import dj_dsp, dj_fx, loops, mix_planner, mix_points, song_map, transition_scorer, transition_types
+from services import (dj_cuts, dj_dsp, dj_fx, loops, mix_planner, mix_points, overlap, song_map, tempo, transition_scorer,
+                      transition_types)
 from services.mix_types import KIND_CUT, SAMPLE_RATE, BeatGrid, TransitionPlan
 
 log = logging.getLogger(__name__)
 
 CHUNK_S = 15.0                  # tamaño de los trozos del cuerpo
 MIN_CHUNK_S = 1.0               # un último trozo más corto se junta con el anterior
+EFFECT_GAIN = 0.93              # un efecto en un corte se queda si el salto de timbre baja al menos un 7 %; si no, corte limpio
 CUT_PIECE_S = 0.5               # piezas del corte limpio (A con rampa de bajada, B con rampa de subida)
 JOIN_S = 0.020                  # con tempo estirado, fundido lineal entre el final del tramo estirado y el cuerpo original de B
 MIN_GAP_FRAMES = 4096           # en un corte tardío, el trozo de A que queda antes no puede ser más corto que esto
@@ -122,18 +126,22 @@ AUDIO_CHECKS = ("light", "full")
 SILENCE_DB = -50.0              # 100 ms más flojos que esto (dBFS) son silencio: ni se corta A ni entra B en él
 SOUND_WIN_S = 0.1               # ventana con la que se mira si algo suena justo antes o justo después de un corte
 SOUND_SEARCH_S = 30.0           # hasta dónde se busca sonido antes del corte (A) o después de la entrada (B)
-TRIM_LEVEL_S = 0.4              # ganancia de entrada: nivel de lo último de A y de lo primero de B, 400 ms a cada lado del corte
+ON_BEAT_S = 0.03                # un corte a menos de esto del compás ya está en él
+TRIM_LEVEL_S = 0.4              # ¿se apaga A justo antes del corte, o arranca B callada?: nivel de 400 ms a cada lado
 FADE_REF_S = 6.0                # A «se apaga» o B «empieza callada» frente a lo que suena en los 6 s de antes (A) o después (B)
 GONE_REF_S = 16.0               # el cuerpo de A para saber si ya se ha ido: lo que suena en los 16 s de antes de la mezcla
 GONE_DB = 12.0                  # si en la segunda mitad de la mezcla suena 12 dB por debajo de él, la mezcla se adelanta
 FADE_REL_DB = 3.5               # si queda 3.5 dB o más por debajo (evita mezclar sobre canciones apagadas): el corte va antes del apagado / B entra donde ya suena
 TRIM_BLOCK_S = 0.05             # en bloques de 50 ms; los que están por debajo de SILENCE_DB no cuentan (silencio)
-TRIM_RAMP_S = 8.0               # la ganancia de B vuelve a 1,0 en 8 s desde que B domina (coseno en dB, sin escalón)
+TRIM_EAR_S = 3.0                # ganancia de entrada: se comparan los 3 s de antes y de después (LUFS): 400 ms miden un golpe, no el nivel
+TRIM_RAMP_S = 16.0              # la ganancia de B vuelve a 1,0 en 16 s desde que B domina (coseno en dB, sin escalón)
+TRIM_OVER_DB = 0.5              # y antes si B sube por su cuenta: subida nunca suena más de esto por encima de lo que sonaba A
 TRIM_B_DB = (-12.0, 6.0)        # lo que se puede bajar o subir B
 TRIM_A_DB = (-12.0, 6.0)        # y lo que falte, el final de A (en un corte; en una mezcla A no se toca)
 TRIM_A_FADE_S = 2.0             # el final de A se lleva a su ganancia en los 2 s de antes del corte (coseno en dB)
 TRIM_MIN_DB = 1.0               # diferencias más pequeñas no se tocan
-TRIM_BLEND_DB = 6.0             # en una mezcla (las dos suenan a la vez) solo si la diferencia es grande, y solo B
+TRIM_RISE_DB = 2.0              # B puede entrar hasta esto más fuerte que A (un cambio que sube es natural); lo que pase, se baja
+TRIM_BLEND_DB = 2.0             # en una mezcla (las dos suenan a la vez) solo si la diferencia se nota, y solo B
 TRIM_PEAK = 0.98                # al subir B o A, que su pico no pase de esto (el limitador queda para lo excepcional)
 MAX_TRIES = 5                   # canciones seguidas que se intentan cargar como siguiente antes de rendirse
 INSTALL_TRIES = 8               # reintentos de cambiar la cola si la llamada de audio avanza a la vez
@@ -241,14 +249,18 @@ def _takes_ramp(loader) -> bool:
 
 class _Ctx:
     """Lo que se sabe de las dos canciones al preparar el paso (para elegir el tipo y para el corte tardío)."""
-    __slots__ = ("info_a", "info_b", "grid_a", "bpm_a")
+    __slots__ = ("info_a", "info_b", "grid_a", "bpm_a", "bpm_b", "grid_b", "low_hz", "overlap")
 
     def __init__(self, info_a, info_b, grid_a):
         self.info_a = info_a if isinstance(info_a, dict) else {}
         self.info_b = info_b if isinstance(info_b, dict) else {}
         self.grid_a = grid_a
-        bpm = grid_a.bpm if grid_a is not None else self.info_a.get("bpm")
-        self.bpm_a = float(bpm) if isinstance(bpm, (int, float)) and not isinstance(bpm, bool) and bpm > 0 else None
+        self.overlap = None             # lo que se pisa en el cruce de esta mezcla (`overlap.measure`), si se ha medido
+        self.grid_b = self.info_b.get("beatgrid") if isinstance(self.info_b.get("beatgrid"), BeatGrid) else None
+        self.bpm_a, self.bpm_b = (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+                                  for v in (g.bpm if g is not None else i.get("bpm")
+                                            for g, i in ((grid_a, self.info_a), (self.grid_b, self.info_b))))
+        self.low_hz = transition_types.wet_low_hz(self.info_a.get("tone"), self.info_b.get("tone"))
 
 
 class _Pair:
@@ -318,6 +330,29 @@ def _trim_curve(g0, split, total):
     u = np.clip(t / r, 0.0, 1.0)
     db0 = 20.0 * math.log10(g0)
     return (10.0 ** (db0 * (0.5 + 0.5 * np.cos(np.pi * u)) / 20.0)).astype(np.float32)
+
+
+def _hold_back(curve, after, target_db, joined):
+    """La curva de una B subida (desde que domina), retirada a tiempo si B sube sola: que su nivel no pase de `target_db` más
+    `TRIM_OVER_DB` ni su pico de `TRIM_PEAK`. Solo baja, y empieza a bajar 1 s antes de que haga falta. `joined`: B ya sonaba antes con
+    la ganancia entera (una mezcla), así que se parte de ella."""
+    np = dj_dsp._np()
+    hop = int(TRIM_BLOCK_S * SAMPLE_RATE)
+    k = min(len(after), len(curve)) // hop
+    look = round(1.0 / TRIM_BLOCK_S)
+    if k <= look:
+        return curve
+    kernel = np.ones(look + look // 2)
+    level = (np.convolve(dj_dsp.ear_power(after[:k * hop]), kernel, "same")[:k]
+             / np.convolve(np.ones(k), kernel, "same")[:k])
+    peak = np.abs(after[:k * hop]).max(axis=1).reshape(k, hop).max(axis=1)
+    room = np.minimum(target_db + TRIM_OVER_DB + 0.691 - 10.0 * np.log10(level + 1e-9), 20.0 * np.log10(TRIM_PEAK / (peak + 1e-9)))
+    room = np.clip(room, 0.0, 20.0 * math.log10(curve[0]))
+    ahead = np.array([room[i:i + look].min() for i in range(k)])
+    first = 20.0 * math.log10(curve[0]) if joined else ahead[0]
+    limit = np.minimum.accumulate(np.convolve(np.concatenate((np.full(look - 1, first), ahead)), np.ones(look) / look, "valid"))
+    at = (np.arange(k) + 0.5) * hop
+    return np.minimum(curve, 10.0 ** (np.interp(np.arange(len(curve)), at, limit) / 20.0)).astype(np.float32)
 
 
 def _fade_to(g, n):
@@ -939,7 +974,9 @@ class EngineSession:
             if "ready" not in self.timings:
                 self.timings["ready"] = time.monotonic() - self._t_play
 
-    def _info(self, path, frames) -> dict:
+    def _info(self, path, frames, side) -> dict:
+        """La ficha de una canción. `side`: "out" si es la que sale o "in" si es la que entra: en las que cambian de tempo a mitad, su
+        rejilla y su BPM son los de esa punta."""
         try:
             info = self._info_for(path)
         except Exception as e:
@@ -954,6 +991,11 @@ class EngineSession:
             info["truncated"] = True
             info.pop("outro_ms", None)
             info["outro_s"] = 0.0
+        grid = None if "truncated" in info else (info.get("grid_sides") or {}).get(side)
+        if isinstance(grid, BeatGrid):
+            info["beatgrid"] = grid
+            if not tempo.same_pulse(info.get("bpm"), grid.bpm, 0.01):
+                info["bpm"] = grid.bpm
         return info
 
     def _build_pair(self, a, b_path):
@@ -963,7 +1005,7 @@ class EngineSession:
             return None
         gain = self._apply_gain(self._lufs_measure, b_path, body)
         b = _Track(b_path, body, gain)
-        info_a, info_b = self._info(a.path, a.frames), self._info(b_path, b.frames)
+        info_a, info_b = self._info(a.path, a.frames, "out"), self._info(b_path, b.frames, "in")
         plan = mix_planner.plan_transition(info_a, info_b, self.bars)
         grid_a = info_a.get("beatgrid") if isinstance(info_a.get("beatgrid"), BeatGrid) else None
         ctx = _Ctx(info_a, info_b, grid_a)
@@ -977,9 +1019,13 @@ class EngineSession:
         verdict = None
         if plan.kind != KIND_CUT and plan.length_s > 0 and self.audio_check:
             verdict = transition_scorer.score_plan(info_a, info_b, plan)
-            if verdict["verdict"] == transition_scorer.VERDICT_DISCARD:
-                end = min(a.frames, round((plan.a_start_s + plan.length_s) * SAMPLE_RATE))
-                plan = mix_points.cut(self._bar_before(a, grid_a, end) / SAMPLE_RATE, plan.b_start_s,
+            blind = info_a.get("bpm") and info_b.get("bpm") and (grid_a is None or ctx.grid_b is None)
+            if verdict["verdict"] == transition_scorer.VERDICT_DISCARD or blind:
+                # se corta donde la mezcla iba a pasar el mando, no donde empezaba a asomar B: ahí las dos están en su frase
+                end = min(a.frames, round((plan.a_start_s + plan.bass_swap_at) * SAMPLE_RATE))
+                plan = mix_points.cut(self._bar_before(a, grid_a, end) / SAMPLE_RATE,
+                                      plan.b_start_s + plan.bass_swap_at * (plan.tempo_ratio_b or 1.0),
+                                      "corte limpio: no se sabe dónde caen los compases de las dos y sonarían dos ritmos cruzados" if blind else
                                       "corte limpio: el puntuador descartó la mezcla (" + "; ".join(verdict["reasons"]) + ")")
         if plan.kind != KIND_CUT and plan.length_s > 0:
             pair, why = self._blend(a, b, plan, ctx)
@@ -1084,32 +1130,49 @@ class EngineSession:
         if grid_a is None:
             return int(end)
         try:
-            bar = math.floor(grid_a.bar_at(end / SAMPLE_RATE) + 1e-9)
+            bar = math.floor(grid_a.bar_at(end / SAMPLE_RATE) + 1e-3)      # con margen: `end` viene redondeado a la muestra
             c = round(grid_a.bar_time(bar) * SAMPLE_RATE)
         except (ValueError, ZeroDivisionError, OverflowError):
             return int(end)
-        return c if 0 < c <= end and end - c <= grid_a.bar_s * SAMPLE_RATE + 1 else int(end)
+        return min(c, int(end)) if c > 0 and end - c <= grid_a.bar_s * SAMPLE_RATE + 1 else int(end)
 
     # ---- tipos de transición -------------------------------------------------------------------------------------------
-    def _choose(self, ctx, plan):
+    def _choose(self, ctx, plan, heard=None):
         """(tipo, motivo) de la transición. Sin `typed`: mezcla larga (o corte limpio, que con un plan de corte es lo mismo)."""
         cut = plan.kind == KIND_CUT or plan.length_s <= 0
         default = transition_types.TYPE_CUT_BAR if cut else transition_types.TYPE_BLEND
         if not self.typed or ctx is None:
             return default, ""
         try:
-            return transition_types.choose_type(ctx.info_a, ctx.info_b, plan, ctx.bpm_a, profile=getattr(self, "profile", None))
+            return transition_types.choose_type(ctx.info_a, ctx.info_b, plan, ctx.bpm_a, profile=getattr(self, "profile", None),
+                                                heard=heard, overlap=ctx.overlap)
         except Exception as e:                                  # una regla de ayuda nunca debe romper la mezcla
             log.warning("no se pudo elegir el tipo de transición: %s", e)
             return default, ""
 
     @staticmethod
-    def _render(a_part, b_part, plan, kind, ctx):
-        """(mezcla, cola) del tipo `kind`. La mezcla larga y el corte limpio, con `render_transition` tal cual."""
+    def _bars_inside(ctx, plan):
+        """Los comienzos de compás de A dentro de la mezcla (segundos desde su principio), o None sin rejilla fiable."""
+        grid = ctx.grid_a if ctx is not None else None
+        if grid is None or transition_types._reliable_grid(ctx.info_a)[0] is None:
+            return None
+        first, last = math.ceil(grid.bar_at(plan.a_start_s) - 1e-6), math.floor(grid.bar_at(plan.a_start_s + plan.length_s) + 1e-6)
+        return [grid.bar_time(k) - plan.a_start_s for k in range(first, last + 1)]
+
+    @staticmethod
+    def _render(a_part, b_part, plan, kind, ctx, fit=None):
+        """(mezcla, cola) del tipo `kind`. La mezcla larga y el corte limpio, con `render_transition` tal cual. `fit`: los momentos del
+        relevo por bandas ajustados al audio (`dj_dsp.eq_fit`)."""
+        if fit is not None:
+            x = dj_dsp.render_eq_swap(a_part, b_part, plan, kind == transition_types.TYPE_EQ_QUICK, fit=fit,
+                                      early_highs=transition_types.early_highs(ctx.overlap if ctx else None))
+            return x, x[:0]
         if kind == transition_types.TYPE_BLEND or (kind == transition_types.TYPE_CUT_BAR and plan.kind == KIND_CUT):
             x = dj_dsp.render_transition(a_part, b_part, plan)
             return x, x[:0]
-        return transition_types.render_typed_parts(a_part, b_part, plan, kind, bpm=ctx.bpm_a if ctx else None)
+        return transition_types.render_typed_parts(a_part, b_part, plan, kind, bpm=ctx.bpm_a if ctx else None,
+                                                   bpm_b=ctx.bpm_b if ctx else None, low_hz=ctx.low_hz if ctx else dj_dsp.LOW_HZ,
+                                                   early_highs=transition_types.early_highs(ctx.overlap if ctx else None))
 
     @staticmethod
     def _typed_plan(plan, why):
@@ -1166,8 +1229,10 @@ class EngineSession:
             piece *= b.gain
             join_tail = piece[n:]
             join, piece = self._join_piece(join_tail[:int(JOIN_S * sr)], b, b_body), piece[:n]
-        kind, why = self._choose(ctx, plan)
         a_part = a.data[a_mix:a_mix + n]
+        if self.typed and ctx is not None:
+            ctx.overlap = overlap.measure(a_part, piece, plan.bass_swap_at, dj_dsp.EQ_MID_HALF * plan.length_s)
+        kind, why = self._choose(ctx, plan)
         base_plan = plan
         raw_piece = piece
 
@@ -1176,14 +1241,17 @@ class EngineSession:
             tras la mezcla)."""
             plan_k = self._audible_plan(base_plan, kind, a_part, raw_piece, ctx)
             split_k = self._split(kind, plan_k, n)
-            lvl, fade = int(TRIM_LEVEL_S * sr), int(TRIM_A_FADE_S * sr)
+            lvl, fade = int(TRIM_EAR_S * sr), int(TRIM_A_FADE_S * sr)
             together = kind not in transition_types.CUT_TYPES
-            gains = self._entry_trim(a_part[max(0, split_k - lvl):split_k], raw_piece[split_k:split_k + lvl], together,
-                                     (raw_piece[split_k:], b.data[b_body:b_body + int(TRIM_RAMP_S * sr)]),
-                                     (a_part[max(0, split_k - fade):split_k],))
+            after = np.concatenate((raw_piece[split_k:], b.data[b_body:b_body + int(TRIM_RAMP_S * sr)]))
+            # en una mezcla A puede acabar apagada: cuenta también cómo sonaba justo antes de empezar
+            ends = [a.data[max(0, a_mix + split_k - lvl):a_mix + split_k]] + ([a.data[max(0, a_mix - lvl):a_mix]] if together else [])
+            gains, target = self._entry_trim(ends, after[:lvl], together, a_part[max(0, split_k - fade):split_k])
             a_k, piece_k, post_gain = a_part, raw_piece, None
             if gains[0] != 1.0:
                 curve = _trim_curve(gains[0], split_k, max(n, split_k + int(TRIM_RAMP_S * sr)))
+                if gains[0] > 1.0:
+                    curve[split_k:] = _hold_back(curve[split_k:], after, target, together)
                 piece_k = raw_piece * curve[:len(raw_piece), None]
                 post_gain = curve[n:] if len(curve) > n else None
             if gains[1] != 1.0:                                 # el final de A, en los 2 s de antes del corte, y luego nada
@@ -1191,18 +1259,25 @@ class EngineSession:
                 a_k = a_part.copy()
                 a_k[lo_f:split_k] *= _fade_to(gains[1], split_k - lo_f)[:, None]
                 a_k[split_k:] *= np.float32(gains[1])
-            x_k, tail_k = self._render(a_k, piece_k, plan_k, kind, ctx)
-            return plan_k, a_k, piece_k, x_k, tail_k, split_k, gains, post_gain
+            fit_k = None
+            if self.typed and (kind == transition_types.TYPE_BLEND or kind in transition_types.EQ_TYPES):
+                fit_k = dj_dsp.eq_fit(a_k, piece_k, plan_k, kind == transition_types.TYPE_EQ_QUICK, self._bars_inside(ctx, plan_k))
+            x_k, tail_k = self._render(a_k, piece_k, plan_k, kind, ctx, fit_k)
+            return plan_k, a_k, piece_k, x_k, tail_k, split_k, gains, post_gain, fit_k
 
         np = dj_dsp._np()
-        plan, a_used, piece, x, tail, split, gains, post_gain = make(kind)
+        plan, a_used, piece, x, tail, split, gains, post_gain, fit = make(kind)
         check = {}
         if self.audio_check:
             t0 = time.perf_counter()
             k = int(CHECK_CONTEXT_S * sr)
             # lo que suena de verdad tras la mezcla: el empalme y el cuerpo, con la ganancia de entrada
             after = self._after_mix(b, b_body, join, k, post_gain)
-            bad = self._audio_problems(x, a_used, piece, plan, kind, split, ctx, a.data[max(0, a_mix - k):a_mix], after)
+            m = min(len(after), len(tail))
+            if m:                                               # y la cola del efecto: sin ella, su final parecería un clic
+                after = after.copy()
+                after[:m] += tail[:m]
+            bad = self._audio_problems(x, a_used, piece, plan, kind, split, ctx, a.data[max(0, a_mix - k):a_mix], after, fit)
             check = {"audio": bad}
             new = None
             if bad and kind != transition_types.TYPE_CUT_BAR:
@@ -1213,11 +1288,17 @@ class EngineSession:
                 old, kind = kind, new
                 what = "corte en el compás" if new == transition_types.TYPE_CUT_BAR else "mezcla"
                 why = f"{what}: el puntuador descartó «{old}» ({'; '.join(bad)})"
-                plan, a_used, piece, x, tail, split, gains, post_gain = make(kind)
+                plan, a_used, piece, x, tail, split, gains, post_gain, fit = make(kind)
                 check["swapped"] = old
             check["seconds"] = round(time.perf_counter() - t0, 4)
         piece = a_part = raw_piece = a_used = None             # se sueltan (make los usa por cierre)
         self._note_gains(check, gains)
+        if fit is not None:
+            # el momento de verdad: es el que dibuja la mesa y cuando la ventana pasa a enseñar la canción que entra
+            plan = dataclasses.replace(plan, bass_swap_s=round(fit["low"], 3))
+            split = self._split(kind, plan, n)
+        if fit is not None and self.audio_check:
+            check["fit"] = fit
         x1_label = _Label(a.id, "x1", a_mix / sr, 1.0, a_mix)
         entry = [(x[split:], _Label(b.id, "entry", plan.b_start_s + split * ratio / sr, ratio))]
         ramp = None
@@ -1240,31 +1321,35 @@ class EngineSession:
             pair.b_after = b_after
         return pair, None
 
-    def _entry_trim(self, a_end, b_start, together, b_parts, a_parts):
-        """(ganancia de B, ganancia del final de A), como el mando de ganancia de un DJ: el nivel de lo último que suena de A
-        (`a_end`) y el de lo primero de B (`b_start`, ya con su volumen igualado), sin contar el silencio, deben quedar iguales.
-        Primero se mueve B (entre -12 y +6 dB, sin que su pico en `b_parts` pase de `TRIM_PEAK`) y lo que falte, el final de A
-        (entre -12 y +6 dB, con el mismo tope en `a_parts`). En una mezcla (`together`, las dos suenan a la vez) solo B y solo
-        desde `TRIM_BLEND_DB`. (1, 1) si está apagada, si A ya calla, si B calla o si la diferencia es pequeña."""
+    def _entry_trim(self, a_ends, b_start, together, a_last):
+        """((ganancia de B, ganancia del final de A), nivel de A en LUFS), como el mando de ganancia de un DJ: el nivel percibido de lo
+        último que suena de A (`a_ends`: uno o más trozos, cuenta el que más suena) y el de lo primero de B (`b_start`, ya con su
+        volumen igualado) deben quedar iguales. Primero se mueve B (entre -12 y +6 dB, sin que su pico pase de `TRIM_PEAK`) y lo que
+        falte, el final de A (entre -12 y +6 dB, con el mismo tope en `a_last`). En una mezcla (`together`, las dos suenan a la vez)
+        solo B y solo desde `TRIM_BLEND_DB`. (1, 1) si está apagada, si A ya calla, si B calla o si la diferencia es pequeña."""
         if not self.entry_gain:
-            return 1.0, 1.0
-        la, lb = _gated_rms(a_end), _gated_rms(b_start)
-        if la is None or lb is None:
-            return 1.0, 1.0
-        diff = 20.0 * math.log10(la / lb)                       # positivo: B entra más floja que lo que acaba de A
+            return (1.0, 1.0), None
+        levels = [v for v in map(dj_dsp.ear_level, a_ends) if v is not None]
+        lb = dj_dsp.ear_level(b_start)
+        if not levels or lb is None:
+            return (1.0, 1.0), None
+        la = max(levels)
+        diff = la - lb                                          # positivo: B entra más floja que lo que acaba de A
+        if diff < 0:
+            diff = min(0.0, diff + TRIM_RISE_DB)
         if abs(diff) < TRIM_MIN_DB or (together and diff < TRIM_BLEND_DB):
-            return 1.0, 1.0                                     # en una mezcla B solo se sube (bajarla destaparía el final de A)
+            return (1.0, 1.0), la                               # en una mezcla B solo se sube (bajarla destaparía el final de A)
         db_b = min(max(diff, TRIM_B_DB[0]), TRIM_B_DB[1])
         if db_b > 0:
-            pb = _peak(*b_parts)
+            pb = _peak(b_start)
             if pb > 0:
                 db_b = min(db_b, max(0.0, 20.0 * math.log10(TRIM_PEAK / pb)))
         db_a = 0.0 if together else min(max(db_b - diff, TRIM_A_DB[0]), TRIM_A_DB[1])
         if db_a > 0:
-            pa = _peak(*a_parts)
+            pa = _peak(a_last)
             if pa > 0:
                 db_a = min(db_a, max(0.0, 20.0 * math.log10(TRIM_PEAK / pa)))
-        return (10.0 ** (db_b / 20.0) if abs(db_b) >= 0.1 else 1.0), (10.0 ** (db_a / 20.0) if abs(db_a) >= 0.1 else 1.0)
+        return ((10.0 ** (db_b / 20.0) if abs(db_b) >= 0.1 else 1.0), (10.0 ** (db_a / 20.0) if abs(db_a) >= 0.1 else 1.0)), la
 
     @staticmethod
     def _note_gains(check, gains):
@@ -1324,20 +1409,20 @@ class EngineSession:
             return transition_types._cut_point(plan, n, SAMPLE_RATE)
         return n // 2
 
-    def _audio_problems(self, x, a_part, b_part, plan, kind, split, ctx, a_before, b_after) -> list:
+    def _audio_problems(self, x, a_part, b_part, plan, kind, split, ctx, a_before, b_after, fit=None) -> list:
         """Motivos (en español) por los que el puntuador DESCARTA esta mezcla por algo que un corte en el compás arregla: clic,
         recorte, hueco de silencio o salto de volumen. [] si nada. Los veredictos de gusto (golpes, graves, voces, tonos) no se
         usan aquí. Umbrales: los de `transition_scorer` (CLICK_RATIO, CLIP_DISCARD, GAP_DISCARD_MS, LOUD_DISCARD_DB)."""
         try:
             if self.audio_check == "full":
                 return self._full_problems(x, a_part, b_part, plan, kind, split, ctx, a_before, b_after)
-            return self._light_problems(x, a_part, b_part, plan, kind, split, a_before, b_after)
+            return self._light_problems(x, a_part, b_part, plan, kind, split, a_before, b_after, fit)
         except Exception as e:                                  # el puntuador nunca debe romper la mezcla
             log.warning("no se pudo puntuar la mezcla: %s", e)
             return []
 
     @staticmethod
-    def _lines(np, x, a_part, b_part, plan, kind, split):
+    def _lines(np, x, a_part, b_part, plan, kind, split, fit=None):
         """A y B en la línea de tiempo de la mezcla y su ganancia de medios y agudos (fundido, o escalón en el corte)."""
         ts = transition_scorer
         n = len(x)
@@ -1346,18 +1431,18 @@ class EngineSession:
             gain_a = (np.arange(n) < split).astype(np.float64)
             return a_line, b_line, gain_a, 1.0 - gain_a
         if kind in transition_types.EQ_TYPES:
-            gain_a, gain_b = dj_dsp.eq_mid_gains(n, plan, kind == transition_types.TYPE_EQ_QUICK)
+            gain_a, gain_b = dj_dsp.eq_mid_gains(n, plan, kind == transition_types.TYPE_EQ_QUICK, center=(fit or {}).get("mid"))
         else:
             gain_a, gain_b = ts._fades(np, np.arange(n) / SAMPLE_RATE, n / SAMPLE_RATE)
         return ts._place(np, a_part, 0, n), ts._place(np, b_part, 0, n), gain_a, gain_b
 
-    def _light_problems(self, x, a_part, b_part, plan, kind, split, a_before, b_after) -> list:
+    def _light_problems(self, x, a_part, b_part, plan, kind, split, a_before, b_after, fit=None) -> list:
         ts = transition_scorer
         np = dj_dsp._np()
         sr = SAMPLE_RATE
         n = len(x)
         bad = []
-        a_line, b_line, gain_a, gain_b = self._lines(np, x, a_part, b_part, plan, kind, split)
+        a_line, b_line, gain_a, gain_b = self._lines(np, x, a_part, b_part, plan, kind, split, fit)
         added = float((np.abs(x) > 1.0).mean()) - max(float((np.abs(a_line) > 1.0).mean()), float((np.abs(b_line) > 1.0).mean()))
         if added >= ts.CLIP_DISCARD:
             bad.append(f"recorte en un {added * 100:.2f} % de las muestras".replace(".", ","))
@@ -1377,8 +1462,11 @@ class EngineSession:
                 bad.append(f"clic en una unión (salto de {ratio:.0f} veces lo normal)")
                 break
         k = int(CHECK_CONTEXT_S * sr)
-        excess = ts._loudness(np, x, a_line, b_line, gain_a, gain_b, a_before[-k:], b_after[:k], sr,
-                              split if kind in (transition_types.TYPE_ECHO_OUT, transition_types.TYPE_CUT_BAR) else None)[0]
+        # el relevo ajustado (`fit`) ya se ha elegido midiendo el nivel banda a banda; esta cuenta solo ve la ganancia de los medios y
+        # tomaría por salto que el bajo cambie en otro momento
+        excess = None if fit is not None else ts._loudness(
+            np, x, a_line, b_line, gain_a, gain_b, a_before[-k:], b_after[:k], sr,
+            split if kind in (transition_types.TYPE_ECHO_OUT, transition_types.TYPE_CUT_BAR) else None)[0]
         if excess is not None and excess >= ts.LOUD_DISCARD_DB:
             bad.append(f"salto de volumen de {excess:.1f} dB".replace(".", ","))
         return bad
@@ -1490,25 +1578,40 @@ class EngineSession:
             if first is not None and first + int(MIN_CHUNK_S * sr) < b.frames:
                 bs = max(0, first - int(0.01 * sr))
                 moved.append("la que entra empezaba en silencio")
+        beat_a, beat_b = (60.0 / v if v else 0.5 for v in ((ctx.bpm_a, ctx.bpm_b) if ctx else (None, None)))
         end = _fading_end(a.data, c) if self.entry_gain else None
-        if end is not None and lo_min < end < c:                           # A se apagaba: se corta antes del apagado
-            c = end
-            moved.append("la que suena se estaba apagando")
+        fading = end is not None and lo_min < end < c
+        if fading:
+            # A se apagaba: se corta antes del apagado. Pero si es que se acaba ahí, se la deja cerrar ese compás (si va a seguir
+            # sonando, no: el bajón suele ser el silencio de antes de una bajada, y hay que irse antes de que suelte)
+            grid_a, bar = ctx.grid_a if ctx else None, end
+            if grid_a is not None and dj_cuts.ends_alone(a.data, c, beat_a):
+                bar = round(grid_a.bar_time(math.ceil(grid_a.bar_at(end / sr))) * sr)
+            if bar < c - round(ON_BEAT_S * sr):
+                c = bar
+                moved.append("la que suena se estaba apagando")
         first = _quiet_start(b.data, bs) if self.entry_gain else None
         if first is not None and first > bs and first + int(MIN_CHUNK_S * sr) < b.frames:
             bs = first                                                     # B arrancaba muy callada: entra donde ya suena
             moved.append("la que entra arrancaba muy callada")
+        listen = not lo_min                                                # con el plan tarde (va con el cerrojo puesto) no hay tiempo
+        c, bs, why = self._on_beat(a, b, ctx, c, bs, beat_a, fading or any("la que suena" in m for m in moved), lo_min, listen)
+        moved += why
+        listen = listen and self.entry_gain
+        heard = (dj_cuts.ends_alone(a.data, c, beat_a), dj_cuts.has_base(b.data, bs, beat_b)) if listen else None
+        piece = max(piece, round(beat_a * sr))                             # el eco necesita el último golpe de A entero
         lo = max(lo_min, c - piece)
         if plan.kind != KIND_CUT:
             plan = TransitionPlan(c / sr, bs / sr, 0.0, 1.0, None, KIND_CUT, plan.reason)
-        if moved:
+        if moved or abs(c / sr - plan.a_start_s) > 0.001 or abs(bs / sr - plan.b_start_s) > 0.001:
             plan = dataclasses.replace(plan, a_start_s=round(c / sr, 3), b_start_s=round(bs / sr, 3),
-                                       reason=f"{plan.reason}; corte movido: {' y '.join(moved)}")
-        kind, why = self._choose(ctx, plan)
-        b_part = b.data[bs:bs + piece]
-        lvl, fade = int(TRIM_LEVEL_S * sr), int(TRIM_A_FADE_S * sr)
-        gains = self._entry_trim(a.data[max(0, c - lvl):c], b.data[bs:bs + lvl], False,
-                                 (b.data[bs:bs + int(TRIM_RAMP_S * sr)],), (a.data[max(lo_min, c - fade):c],))
+                                       reason=plan.reason + (f"; corte movido: {' y '.join(moved)}" if moved else ""))
+        kind, why = self._choose(ctx, plan, heard)
+        b_part = b.data[bs:bs + max(piece, round(dj_cuts.BASE_BEATS * beat_b * sr))]
+        lvl, fade = int(TRIM_EAR_S * sr), int(TRIM_A_FADE_S * sr)
+          # si A acaba floja cuenta su cuerpo: que se apague no es motivo para que B entre bajita
+        gains, target = self._entry_trim([a.data[max(0, c - lvl):c], a.data[max(0, c - int(dj_cuts.BODY_S * sr)):c]], b.data[bs:bs + lvl],
+                                         False, a.data[max(lo_min, c - fade):c])
         if gains[1] != 1.0:
             lo = max(lo_min, c - fade)                          # el final de A va en la pieza del corte para poder bajarlo
         k = c - lo
@@ -1518,9 +1621,18 @@ class EngineSession:
         post_gain = None
         if gains[0] != 1.0:
             curve = _trim_curve(gains[0], k, k + len(b_part) + int(TRIM_RAMP_S * sr))
+            if gains[0] > 1.0:
+                curve[k:] = _hold_back(curve[k:], b.data[bs:bs + len(curve) - k], target, False)
             b_part = b_part * curve[k:k + len(b_part), None]
             post_gain = curve[k + len(b_part):]
         x, tail = self._render(a_piece, b_part, plan, kind, ctx)
+        if self.typed and heard is not None and heard[0] and kind == transition_types.TYPE_CUT_BAR:
+            x, tail = self._let_ring(x, k, a, c, b_part, beat_a, heard[1], ctx.low_hz if ctx else dj_dsp.LOW_HZ)
+        elif heard is not None and kind in transition_types.CUT_TYPES and kind != transition_types.TYPE_CUT_BAR:
+            clean = dj_dsp.render_transition(a_piece, b_part, plan)
+            if dj_cuts.jump_db(x, k) > EFFECT_GAIN * dj_cuts.jump_db(clean, k):
+                kind, x, tail = transition_types.TYPE_CUT_BAR, clean, clean[:0]
+                why = "corte limpio en el compás: el efecto no suavizaba el paso"
         x1 = x[:k] if k else None
         entry = [(x[k:], _Label(b.id, "entry", bs / sr, 1.0))]
         b_body = bs + (len(x) - k)
@@ -1532,6 +1644,61 @@ class EngineSession:
                      ctx.grid_a if ctx else None, ctx, kind)
         self._note_gains(pair.check, gains)
         return pair
+
+    @staticmethod
+    def _on_beat(a, b, ctx, c, bs, beat_a, fading, lo_min, listen):
+        """(corte en A, entrada de B, motivos) para que el primer golpe del compás de B caiga justo donde tocaba el de A. Los silencios,
+        los apagados o empezar B desde su principio dejan el corte a medio golpe y el pulso cojea. A se corta en su último comienzo de
+        compás, salvo que se vaya a callar sola enseguida (entonces se la espera, y se corta en su golpe más cercano). B entra en su
+        siguiente comienzo de compás o, si le falta menos de un golpe, con ese alzado sonando por delante. Con `listen`, además se
+        busca el golpe de verdad junto a cada punto: la rejilla puede irse unos milisegundos. `fading`: A ya se estaba apagando."""
+        sr = SAMPLE_RATE
+        tol = round(ON_BEAT_S * sr)
+        grid_a, grid_b = (ctx.grid_a, ctx.grid_b) if ctx is not None else (None, None)
+        why, lead = [], 0
+        end = dj_cuts.next_end(a.data, c, 4.25 * beat_a) if listen and not fading and not dj_cuts.ends_alone(a.data, c, beat_a) else None
+        if end is not None and end <= a.frames:
+            on = round(grid_a.nearest_beat_time(end / sr) * sr) if grid_a is not None else end
+            c = on if c < on <= a.frames else end
+            why.append("se espera a que la que suena se calle sola")
+        elif grid_a is not None:
+            bar = round(grid_a.bar_time(math.floor(grid_a.bar_at((c + tol) / sr))) * sr)
+            if lo_min < bar <= a.frames:
+                c = bar
+        if grid_b is not None:
+            bar = round(grid_b.bar_time(math.ceil(grid_b.bar_at((bs - tol) / sr))) * sr)
+            lead = bar - bs
+            if tol < lead < grid_b.beat_s * sr and c - lead > lo_min:
+                c -= lead                                       # el alzado de B suena sobre lo último de A
+            elif bar >= 0 and bar + int(MIN_CHUNK_S * sr) < b.frames:
+                bs, lead = bar, 0
+        if listen and lead <= tol:
+            hit = dj_cuts.near_hit(a.data, c, ahead_s=0.01) if c < a.frames else None
+            c = hit if hit else c
+            hit = dj_cuts.near_hit(b.data, bs)
+            bs = hit if hit is not None else bs
+        return c, bs, why
+
+    @staticmethod
+    def _let_ring(x, k, a, c, b_part, beat_s, base, low_hz):
+        """(mezcla, cola) con lo que A hace sola después del corte (`k` en x, `c` en A), sin graves, apagándose en cuatro golpes y por
+        debajo de B: una canción que se acaba no se corta en seco."""
+        np = dj_dsp._np()
+        n = int(4 * beat_s * SAMPLE_RATE)
+        wet = a.data[c:c + n]
+        if len(wet) < SAMPLE_RATE // 10:
+            return x, x[:0]
+        wet = dj_dsp.kill_low(wet, low_hz).astype(np.float64) * dj_dsp._ramp(n, down=True)[:len(wet), None]
+        one = int(beat_s * SAMPLE_RATE)
+        wet *= dj_cuts.wet_gain(wet[:one], b_part[:one], a.data[max(0, c - one):c], base)
+        r = int(0.005 * SAMPLE_RATE)
+        wet[:r] *= dj_dsp._ramp(r, down=False)[:, None]
+        dj_fx._fade_out(wet, min(len(wet), int(dj_fx.TAIL_FADE_S * SAMPLE_RATE)))
+        full = np.zeros((max(len(x), k + len(wet)), 2), dtype=np.float64)
+        full[:len(x)] = x
+        full[k:k + len(wet)] += wet
+        full = full.astype(np.float32)
+        return full[:len(x)], full[len(x):]
 
     def _late_cut_locked(self, f):
         """El plan llegó tarde (lo que suena ya pasa del punto de mezcla): corte limpio en el siguiente compás tras f."""
