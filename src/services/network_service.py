@@ -25,6 +25,13 @@ def is_network_error(raw) -> bool:
     return any(k in text for k in NETWORK_ERROR_HINTS)
 
 
+def is_youtube_block(raw) -> bool:
+    """¿YouTube está frenando esta conexión («confirma que no eres un robot» o demasiadas peticiones)? No es culpa de la
+    canción: insistir o probar otra versión solo alarga el bloqueo, hay que esperar."""
+    text = str(raw or "").lower()
+    return "not a bot" in text or "http error 429" in text or "too many requests" in text
+
+
 def _probe() -> bool:
     for host, port in PROBE_HOSTS:
         try:

@@ -128,7 +128,7 @@ check("Camelot 8A vs 2B: choque tonal clasificado como BAD", camelot.score("8A",
 info_clash_a = {"bpm": 128.0, "beatgrid": grid_ok, "tone": "8A", "genre": "Tech House"}
 info_clash_b = {"bpm": 128.0, "beatgrid": grid_ok, "tone": "2B", "genre": "Tech House"}
 kind_clash, why_clash = tt.choose_type(info_clash_a, info_clash_b, plan_long)
-check("Choque armónico descarta mezcla melódica y usa Filter/Echo/Reverb", kind_clash in (tt.TYPE_FILTER, tt.TYPE_ECHO_OUT, tt.TYPE_REVERB_WASH) and kind_clash != tt.TYPE_BLEND)
+check("Choque armónico descarta mezcla melódica y usa el relevo rápido (o Echo/Reverb)", kind_clash in (tt.TYPE_EQ_QUICK, tt.TYPE_ECHO_OUT, tt.TYPE_REVERB_WASH))
 
 # Choque armónico en Hip-Hop debe usar vinyl_brake
 info_hh_a = {"bpm": 92.0, "beatgrid": BeatGrid(0.0, 92.0, confidence=0.9), "tone": "8A", "genre": "Hip Hop"}

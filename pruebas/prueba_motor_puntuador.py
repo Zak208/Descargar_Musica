@@ -31,7 +31,7 @@ for bars, songs in ((8, GOOD), (16, GOOD), (16, LONG)):
     with r.sess._lock:
         chk = dict(r.sess._pair.check)
     costs.append((st["plan"].length_s, chk.get("seconds")))
-    check(f"mezcla buena de {st['plan'].length_s:.0f} s: el puntuador no pone pegas ({chk})", st["transition_type"] in (T.TYPE_BLEND, T.TYPE_SMART_FILTER_EQ)
+    check(f"mezcla buena de {st['plan'].length_s:.0f} s: el puntuador no pone pegas ({chk})", st["transition_type"] in (T.TYPE_EQ_SWAP,)
           and chk.get("audio") == [] and chk.get("plan") in ("ok", "dudosa") and "swapped" not in chk)
     r.sess.stop()
 print("INFO coste del puntuador ligero por mezcla: " + ", ".join(f"{L:.0f} s de mezcla: {c * 1000:.0f} ms" for L, c in costs), flush=True)
@@ -43,7 +43,7 @@ orig_render = dj_engine.EngineSession._render
 
 def broken_render(a_part, b_part, plan, kind, ctx):
     x, tail = orig_render(a_part, b_part, plan, kind, ctx)
-    if kind == T.TYPE_BLEND and plan.kind != KIND_CUT:
+    if kind == T.TYPE_EQ_SWAP and plan.kind != KIND_CUT:
         x = x.copy()
         x[len(x) // 3] += 0.6                                  # un clic en mitad de la mezcla (como un fallo del render)
     return x, tail
@@ -60,7 +60,7 @@ try:
         # el ligero solo mira las uniones: un clic en mitad de la mezcla solo lo ve el completo
         if mode == "full":
             check(f"puntuador completo: la mezcla con clic se cambia por corte en el compás ({plan.reason.split('tipo: ')[-1][:70]})",
-                  st["transition_type"] == T.TYPE_CUT_BAR and chk.get("swapped") == T.TYPE_BLEND and "puntuador" in plan.reason)
+                  st["transition_type"] == T.TYPE_CUT_BAR and chk.get("swapped") == T.TYPE_EQ_SWAP and "puntuador" in plan.reason)
             a_mix, n = round(plan.a_start_s * SR), round(plan.length_s * SR)
             r.pull_to(a_mix + n + SR)
             check(f"y lo que suena no tiene el clic (salto máximo {max_jump(r.audio()):.4f})", max_jump(r.audio()) < bd.CLICK)
@@ -74,7 +74,7 @@ finally:
 # un clic en la unión con el cuerpo de B (lo que sí mira el ligero)
 def broken_end(a_part, b_part, plan, kind, ctx):
     x, tail = orig_render(a_part, b_part, plan, kind, ctx)
-    if kind == T.TYPE_BLEND and plan.kind != KIND_CUT:
+    if kind == T.TYPE_EQ_SWAP and plan.kind != KIND_CUT:
         x = x.copy()
         x[-1] += 0.5
     return x, tail
@@ -87,12 +87,13 @@ try:
     with r.sess._lock:
         chk = dict(r.sess._pair.check)
     check(f"puntuador ligero: un clic en la unión con B cambia la mezcla por corte en el compás ({chk.get('audio')})",
-          st["transition_type"] == T.TYPE_CUT_BAR and chk.get("swapped") == T.TYPE_BLEND and any("clic" in m for m in chk["audio"]))
+          st["transition_type"] == T.TYPE_CUT_BAR and chk.get("swapped") == T.TYPE_EQ_SWAP and any("clic" in m for m in chk["audio"]))
     r.sess.stop()
 finally:
     dj_engine.EngineSession._render = staticmethod(orig_render)
 
 # ---- recorte: dos canciones fuertes sumadas -----------------------------------------------------------------------------------
+bd.LUFS.update(P=-14.0, Q=-14.0)                               # ya medidas: el volumen igualado no las baja
 LOUD = {"P": song(70, 220.0, 120.0, amp=0.78), "Q": song(70, 330.0, 120.0, amp=0.78)}
 r = Rig(LOUD, {"P": "Q"})
 st = r.start("P")
@@ -131,7 +132,7 @@ st = r.start("P")
 with r.sess._lock:
     chk = dict(r.sess._pair.check)
 check(f"audio_check=None: no se puntúa y la mezcla se queda ({st['transition_type']})", chk == {} and st["plan"].kind == KIND_BLEND
-      and st["transition_type"] == T.TYPE_BLEND)
+      and st["transition_type"] == T.TYPE_EQ_SWAP)
 r.sess.stop()
 
 print("FIN", flush=True)

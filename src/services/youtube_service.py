@@ -489,6 +489,9 @@ class DownloadWorker(QThread):
             ranked = rank_candidates((info or {}).get("entries") or [], expected)
             return ranked[:self.MAX_ATTEMPTS] or [url]
         except Exception as e:
+            from services.network_service import is_youtube_block
+            if is_youtube_block(e):
+                raise
             logger.info(f"No se pudieron comparar versiones, se usa la primera: {e}")
             return [url]
 
@@ -497,8 +500,9 @@ class DownloadWorker(QThread):
         text = str(error).lower()
         if "cancelada" in text:
             return False
-        from services.network_service import is_network_error
-        return not is_network_error(text)       # sin internet no sirve probar con otra versión
+        from services.network_service import is_network_error, is_youtube_block
+        # sin internet no sirve probar con otra versión, y si YouTube frena la conexión insistir lo empeora
+        return not is_network_error(text) and not is_youtube_block(text)
 
     # ---------------------------------------------------------------- run
     def cancel(self):

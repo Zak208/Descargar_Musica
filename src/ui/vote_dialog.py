@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout
 
-from services import vote_session
+from services import transition_types, vote_session
 from services.transition_votes import TAGS
 from ui.dj_votes_mixin import TAG_LABELS
 from ui.overlay import InlineDialog
@@ -27,8 +27,7 @@ ACCENT = "#F8C700"              # amarillo corporativo: solo para el aviso de de
 LIVE = "#1ED760"                # el verde de la cuenta atrás de la página DJ: «suena la mezcla»
 BREAK_CHECK_MS = 15000
 MAX_FAILS = 5                   # clips seguidos que no se pudieron preparar antes de rendirse
-KIND_LABELS = {"blend": "mezcla larga", "cut_bar": "corte en el compás", "echo_out": "eco de salida", "filter": "filtro",
-               "cut": "corte limpio"}
+KIND_LABELS = transition_types.LABELS
 
 _RUNNING = set()                # hilos de render vivos (de cualquier ventana de votos)
 

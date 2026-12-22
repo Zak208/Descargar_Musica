@@ -85,7 +85,7 @@ class DuplicatesDialog(InlineDialog):
             self.hint.setText("No hay canciones repetidas. ¡Tu música está en orden!")
             self.scroll.setVisible(False)
             return
-        self.hint.setText(f"Hay {len(groups)} canción{'es' if len(groups) != 1 else ''} repetida{'s' if len(groups) != 1 else ''}. "
+        self.hint.setText(f"Hay {len(groups)} {'canciones' if len(groups) != 1 else 'canción'} repetida{'s' if len(groups) != 1 else ''}. "
                           "Dejamos marcadas las de menor calidad; las enviadas a la papelera se pueden recuperar.")
         for entries in groups:
             box = QFrame()
@@ -120,7 +120,7 @@ class DuplicatesDialog(InlineDialog):
         removed = sum(1 for p in self._marked() if recycle.move_to_recycle_bin(p))
         self.accept()
         self.window_ref.rescan_library()
-        self.window_ref.notify(f"{removed} canción{'es' if removed != 1 else ''} enviada{'s' if removed != 1 else ''} a la papelera")
+        self.window_ref.notify(f"{removed} {'canciones' if removed != 1 else 'canción'} enviada{'s' if removed != 1 else ''} a la papelera")
 
 
 class TagFixDialog(InlineDialog):
@@ -217,7 +217,7 @@ class TagFixDialog(InlineDialog):
         done = tag_fixer.apply_suggestions(self._marked())
         self._close()
         self.window_ref.rescan_library()
-        self.window_ref.notify(f"Datos mejorados en {done} canción{'es' if done != 1 else ''}")
+        self.window_ref.notify(f"Datos mejorados en {done} {'canciones' if done != 1 else 'canción'}")
 
     def _close(self):
         if self.worker is not None and self.worker.isRunning():

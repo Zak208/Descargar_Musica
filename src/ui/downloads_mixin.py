@@ -3,7 +3,7 @@ import logging
 
 from config import get_download_dir, get_audio_quality, get_parallel_downloads
 from services import pending_downloads, quality as quality_service, storage_service
-from services.network_service import is_network_error
+from services.network_service import is_network_error, is_youtube_block
 from services.playlist_service import PlaylistService
 from services.youtube_service import DownloadWorker
 from ui.common import _ACTIVE_THREADS
@@ -20,7 +20,9 @@ class DownloadsMixin:
         self.batch_queue = []
         self.batch_total = 0
         self.batch_completed_count = 0
+        self.batch_failed_count = 0
         self.batch_paused = False
+        self.batch_blocked = False          # la pausa la puso la aplicación porque YouTube frena la conexión
         self._batch_workers = []
         self.max_parallel_workers = get_parallel_downloads()
         self._cover_jobs = []
@@ -100,7 +102,7 @@ class DownloadsMixin:
         if need_mb < 150 and not low:
             return True
         n = len(items)
-        msg = (f"Vas a descargar {n} canción{'es' if n != 1 else ''}: ocuparán unos {need_mb:.0f} MB "
+        msg = (f"Vas a descargar {n} {'canciones' if n != 1 else 'canción'}: ocuparán unos {need_mb:.0f} MB "
                f"y en tu disco quedan {storage_service.format_bytes(free)} libres.")
         if low:
             msg += "\n\nVa justo de espacio. Con «Ahorrar espacio» (en Ajustes) las canciones ocupan menos de la mitad."
@@ -133,7 +135,8 @@ class DownloadsMixin:
             self.batch_queue = list(new)
             self.batch_total = len(new)
             self.batch_completed_count = 0
-        self.batch_paused = False
+            self.batch_failed_count = 0
+        self.batch_paused = self.batch_blocked = False
         self.batch_banner.setVisible(True)
         self.batch_banner_label.setText(f"Descargando {self.batch_total} canciones...")
         self.notify(f"Descargando {len(new)} canciones. Puedes verlas en «Descargas».")
@@ -151,20 +154,49 @@ class DownloadsMixin:
             worker.finished_signal.connect(lambda res, w=worker: self.on_parallel_worker_finished(res, w))
             worker.start()
         if not self.batch_queue and not self._batch_workers:
-            self.batch_banner_label.setText(f"¡Listo! {self.batch_total} canciones descargadas")
-            self.notify("Descarga completada")
-            if self.batch_total >= 5:
-                self.celebrate("lote")
+            self._announce_batch_end()
             self.refresh_sidebar_library()
         self._refresh_queue_controls()
 
+    def _announce_batch_end(self):
+        """Resumen al terminar la cola, contando solo lo que de verdad se descargó."""
+        failed = self.batch_failed_count
+        ok = self.batch_completed_count - failed
+        if failed:
+            self.batch_banner_label.setText(f"Descargadas {ok} de {ok + failed} canciones · {failed} sin descargar")
+            self.notify(f"{failed} {'canción no se pudo' if failed == 1 else 'canciones no se pudieron'} descargar. "
+                        "Mira el motivo en «Descargas».")
+        elif ok:
+            self.batch_banner_label.setText(f"¡Listo! {ok} {'canción descargada' if ok == 1 else 'canciones descargadas'}")
+            self.notify("Descarga completada")
+            if ok >= 5:
+                self.celebrate("lote")
+        else:                                   # se vació la cola antes de descargar nada
+            self.batch_banner_label.setText("No queda nada por descargar")
+
+    def _pause_blocked(self, worker):
+        """YouTube frena la conexión: la canción vuelve a la cola y todo queda en pausa hasta que el usuario reanude."""
+        self.batch_queue.insert(0, worker.item_info)
+        self.downloads.entries.pop(id(worker), None)        # sigue en la cola: no es una descarga fallida
+        self.batch_paused = True
+        if not self.batch_blocked:              # con varias a la vez, se avisa una sola vez
+            self.batch_blocked = True
+            self.notify("YouTube ha limitado tu conexión. La cola queda en pausa: espera un rato y pulsa «Reanudar» en «Descargas».")
+        self.batch_banner_label.setText(
+            f"En pausa: YouTube ha limitado tu conexión · {self.batch_completed_count} de {self.batch_total}")
+        self._refresh_queue_controls()
 
     def on_parallel_worker_finished(self, result: dict, worker):
         _ACTIVE_THREADS.discard(worker)
         if worker in self._batch_workers:
             self._batch_workers.remove(worker)
+        if not result.get("success") and is_youtube_block(result.get("error")):
+            self._pause_blocked(worker)
+            return
         self._settle_pending(result, worker.item_info)
         self.batch_completed_count += 1
+        if not result.get("success"):
+            self.batch_failed_count += 1
         if result.get("success") and result.get("warning"):
             logging.info(f"Descargada con aviso: {result['warning']}")
         paused = " (en pausa)" if self.batch_paused and self.batch_queue else ""
@@ -178,14 +210,15 @@ class DownloadsMixin:
         self._refresh_queue_controls()
 
     def resume_batch(self):
-        self.batch_paused = False
+        self.batch_paused = self.batch_blocked = False
         self.notify("Descargas reanudadas")
         self._fill_batch_workers()
 
     def cancel_batch_queue(self):
         n = len(self.batch_queue)
         self.batch_queue = []
-        self.batch_paused = False
+        self.batch_total -= n
+        self.batch_paused = self.batch_blocked = False
         self.notify(f"Se quitaron {n} canciones de la cola" if n else "No había nada en la cola")
         self._fill_batch_workers()
 

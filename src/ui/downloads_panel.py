@@ -152,6 +152,7 @@ class _Row(QFrame):
             text, color = "Lista en tu música", green
         else:
             text, color = entry["error"] or "No se pudo descargar", "#FF6B6B"
+        self.status.setWordWrap(state == "error")         # el motivo del fallo se lee entero (y no tapa «Reintentar»)
         self.status.setStyleSheet(f"font-size: 12px; color: {color}; background: transparent;")
         self.status.setText(text)
         self.steps.set_step(step_for(entry), failed=state == "error")
@@ -277,8 +278,8 @@ class DownloadsPanel(InlineDialog):
         show = n > 0 or (w.batch_paused and bool(w._batch_workers))
         self.queue_box.setVisible(show)
         if show:
-            self.queue_lbl.setText((f"{n} canción{'es' if n != 1 else ''} en cola" if n else "Terminando las últimas")
-                                   + (" · en pausa" if w.batch_paused else ""))
+            self.queue_lbl.setText((f"{n} {'canciones' if n != 1 else 'canción'} en cola" if n else "Terminando las últimas")
+                                   + (" · en pausa por YouTube" if w.batch_blocked else " · en pausa" if w.batch_paused else ""))
             self.queue_toggle.setText("Reanudar" if w.batch_paused else "Pausar")
 
     def _queue_toggle(self):
@@ -292,7 +293,7 @@ class DownloadsPanel(InlineDialog):
         self.pending_box.setVisible(n > 0)
         if n:
             offline = self.window_ref.is_offline()
-            self.pending_lbl.setText(f"{n} canción{'es' if n != 1 else ''} esperando: "
+            self.pending_lbl.setText(f"{n} {'canciones' if n != 1 else 'canción'} esperando: "
                                      + ("se descargarán cuando vuelva internet." if offline else "listas para descargarse."))
             self.pending_now.setVisible(not offline)
 

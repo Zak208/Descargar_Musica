@@ -1,7 +1,6 @@
 """Pruebas de las descargas: elegir la versión correcta, comprobar el archivo, reintentos, carpetas, cola con pausa,
 espacio en disco y actualización del motor de descargas.
 Se ejecuta desde la carpeta del proyecto:  python pruebas/prueba_descargas.py"""
-import glob
 import os
 import shutil
 import subprocess
@@ -35,10 +34,12 @@ def pump(s=0.3):
         time.sleep(0.02)
 
 
-good_src = sorted(glob.glob(os.path.expanduser("~/Music/Canciones_YouTube/*.mp3")))[1]
 import mutagen
-good_len = int(mutagen.File(good_src).info.length)
 tmp = Path(tempfile.mkdtemp(prefix="desc_"))
+good_src = str(tmp / "buena.mp3")           # audio propio: la prueba no depende de la música que haya en el equipo
+subprocess.run([FFmpegService.get_ffmpeg_path(), "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=60",
+                "-b:a", "128k", good_src], check=True)
+good_len = int(mutagen.File(good_src).info.length)
 clip = str(tmp / "clip.mp3")
 subprocess.run([FFmpegService.get_ffmpeg_path(), "-y", "-v", "error", "-i", good_src, "-t", "12", "-c", "copy", clip], check=True)
 clip_len = int(mutagen.File(clip).info.length)
@@ -145,7 +146,36 @@ FakeYDL.downloaded = []
 res, out = run_worker(dict(item, id="t5", title="Tema 5"))
 check("sin internet no se reintenta", not res["success"] and len(FakeYDL.downloaded) == 1)
 
+BOT = "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication."
+FakeYDL.plan = [("error", BOT), ("ok", good_src)]
+FakeYDL.downloaded = []
+res, out = run_worker(dict(item, id="t6", title="Tema 6"))
+check("bloqueo de YouTube: no se insiste con otra versión", not res["success"] and len(FakeYDL.downloaded) == 1)
+
 DownloadWorker._candidates = orig_cands
+real_extract = FakeYDL.extract_info
+
+
+def blocked_extract(self, url, download=True):
+    FakeYDL.downloaded.append(url)
+    raise RuntimeError(BOT)
+
+
+FakeYDL.extract_info = blocked_extract
+FakeYDL.downloaded = []
+res, out = run_worker(dict(item, id="t7", title="Tema 7"))
+check("bloqueo de YouTube al buscar: una sola petición y se avisa", not res["success"] and "not a bot" in res["error"]
+      and len(FakeYDL.downloaded) == 1)
+FakeYDL.extract_info = real_extract
+
+# ---- mensajes
+from ui.friendly import friendly_error
+check("mensaje: el bloqueo no culpa a la canción", "limitado tu conexión" in friendly_error(BOT))
+check("mensaje: la restricción de edad se distingue", "restricción de edad" in friendly_error("Sign in to confirm your age"))
+check("mensaje: formato no disponible", "no ofrece ahora el audio" in friendly_error("Requested format is not available."))
+check("mensaje: rechazo 403", "ha rechazado" in friendly_error("unable to download video data: HTTP Error 403: Forbidden"))
+check("mensaje: vídeo no disponible sigue igual", "no está disponible" in friendly_error("ERROR: Video unavailable"))
+
 w_art = DownloadWorker(dict(item), str(tmp / "base"), "320", organize="artist")
 w_alb = DownloadWorker(dict(item), str(tmp / "base"), "320", organize="artist_album")
 w_flat = DownloadWorker(dict(item), str(tmp / "base"), "320", organize="flat")
@@ -205,6 +235,39 @@ for wk in list(w._batch_workers):
     wk.finished_signal.emit({"success": True, "mp3_path": "x"})
 pump(0.3)
 check("al terminar todas la cola queda libre", not w._batch_workers and not w.batch_queue)
+
+# YouTube frena la conexión → la cola se pausa sola, sin perder canciones
+FakeWorker.started.clear()
+said = []
+real_notify, w.notify = w.notify, lambda m, *a, **k: said.append(m)
+w.start_batch_download([dict(item, id=f"b{i}", title=f"Bloqueo {i}", url=f"ytsearch1:b{i}") for i in range(6)])
+running = list(w._batch_workers)
+n_started = len(FakeWorker.started)
+said.clear()
+for wk in running:
+    wk.finished_signal.emit({"success": False, "error": BOT})
+pump(0.2)
+check("bloqueo: la cola se pausa y no arranca ninguna más", w.batch_paused and w.batch_blocked and len(FakeWorker.started) == n_started)
+check("bloqueo: no se pierde ninguna canción", sorted(i["id"] for i in w.batch_queue) == [f"b{i}" for i in range(6)])
+check("bloqueo: se avisa una sola vez", len(said) == 1 and "YouTube" in said[0])
+check("bloqueo: no cuentan como fallidas", w.batch_failed_count == 0 and not any(
+      e["info"]["id"].startswith("b") for _k, e in w.downloads.failed()))
+w.downloads_panel.refresh_queue()
+check("bloqueo: el panel dice por qué está en pausa", "por YouTube" in w.downloads_panel.queue_lbl.text())
+w.resume_batch()
+check("bloqueo: «Reanudar» sigue con la cola", len(FakeWorker.started) > n_started and not w.batch_blocked)
+fail_first = True
+while w._batch_workers:
+    wk = w._batch_workers[0]
+    wk.finished_signal.emit({"success": False, "error": "ERROR: Video unavailable"} if fail_first else {"success": True, "mp3_path": "x"})
+    fail_first = False
+pump(0.2)
+check("resumen: no se anuncian como descargadas las que fallaron", "5 de 6" in w.batch_banner_label.text()
+      and "Descarga completada" not in said)
+w.start_batch_download([dict(item, id="solo", title="Solo", url="ytsearch1:solo")])
+w._batch_workers[0].finished_signal.emit({"success": True, "mp3_path": "x"})
+check("resumen: si todo va bien, sí se celebra", "¡Listo! 1 canción descargada" in w.batch_banner_label.text() and "Descarga completada" in said)
+w.notify = real_notify
 
 # poco espacio → pregunta antes de empezar
 FakeWorker.started.clear()

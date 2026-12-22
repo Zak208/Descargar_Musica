@@ -20,7 +20,7 @@ Cómo se lleva la sesión sin reloj:
     (al final, o si una canción tardó en llegar) no se graba. El instante de salida de cualquier cosa es, por tanto, `muestras
     escritas / 44.100`.
   * Los instantes salen de las notificaciones del motor (`on_segment_start`, exactas a la muestra), no del momento del `tick()`:
-    «empieza a dominar B» es el comienzo de su segmento de entrada (la segunda mitad de la mezcla), que es justo lo que
+    «empieza a dominar B» es el comienzo de su segmento de entrada (en el cambio de graves, o a la mitad de la mezcla), que es justo lo que
     `tick()` anuncia con `advanced`, y `at_s` de cada transición es el comienzo de la mezcla (primera mitad, o el final de A con
     rampa en un corte).
   * Volumen: lo que sale puede pasar de ±1 (el motor no recorta; lo hace el dispositivo): FFmpeg lo recorta al convertir. El pico

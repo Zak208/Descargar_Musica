@@ -47,12 +47,12 @@ def _numpy():
     """numpy, cargado la primera vez que se pide (tarda un poco y no hace falta si nadie usa el modo DJ), o None."""
     global _numpy_module, _numpy_checked
     if not _numpy_checked:
-        _numpy_checked = True
         try:
             import numpy
             _numpy_module = numpy
         except ImportError:                # depende de cómo esté instalado
             _numpy_module = None
+        _numpy_checked = True              # al final: si no, otro hilo que llegue a la vez creería que no hay numpy
     return _numpy_module
 
 

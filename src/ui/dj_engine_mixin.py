@@ -78,6 +78,9 @@ class DjEngineMixin:
                 self.notify(f"Se usa el fundido de siempre: no se pudo abrir la salida de audio ({engine.last_error}).")
                 return False
             session = dj_engine.EngineSession(engine, self._dj_engine_info, self._dj_engine_next)
+            profile = getattr(self, "_dj_profile", "club")
+            if profile != "club":               # elegido antes de encender el motor: si no, seguiría en Club (ver set_dj_profile)
+                session.profile, session.bars = profile, 4 if profile == "radio" else 16
             engine.on_stream_finished = lambda why: QTimer.singleShot(0, lambda: self._dj_engine_lost(why))
             self._finish_crossfade()
             real_player, real_output = self.player, self.audio_output

@@ -34,6 +34,7 @@ def cut_step(r, plan, k_from_pair):
     return db(la), db(lb), abs(db(la) - db(lb))
 
 
+bd.LUFS.update(P=-14.0, Q=-14.0)     # ya medidas y a su nivel: lo que se prueba es la ganancia de entrada, no el volumen igualado
 LOUD = dict(amp=0.5, bump=0.3)                          # unos -9 dBFS
 SOFT = dict(amp=0.125, bump=0.075)                      # 12 dB más floja
 

@@ -80,6 +80,7 @@ check("suena la primera canción", wait(lambda: w.player.playbackState() == QMed
 if w._dj_an_worker is not None:
     w._dj_an_worker.cancel()
 check("el análisis en segundo plano se para", wait(lambda: w._dj_an_worker is None, 60))
+w._dj_start_analysis = lambda *a, **k: None      # y no arranca otra vez: el de verdad pisaría los que se ponen aquí a medida
 w.change_volume(0)
 
 

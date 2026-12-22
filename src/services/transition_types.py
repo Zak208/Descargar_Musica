@@ -27,6 +27,11 @@ Tipos (constantes TYPE_*):
                    envolvente hasta el corte, dejando una cola difusa etérea sobre Track B. Ideal para caídas de energía o perfiles Chill.
   delay_drop       «delay drop»: el último pulso de A antes del corte se inyecta en un tempo delay estéreo con ping-pong y ducking,
                    mientras Track B entra de golpe con máxima contundencia en el primer tiempo.
+  eq_swap          «relevo por bandas»: lo que hace un DJ con el ecualizador (`dj_dsp.render_eq_swap`): entran los agudos de B, luego
+                   se cruzan los medios alrededor del cambio de graves y el bajo pasa de una a otra en `bass_swap_at`. Es la mezcla
+                   normal cuando las rejillas son fiables y los tonos encajan.
+  eq_quick         «relevo rápido»: igual, pero los medios se cruzan en un 10 % de la mezcla: las dos melodías casi no coinciden.
+                   Para tonos que chocan o no se saben.
   smart_filter_eq  «mezcla inteligente con Mid-Carve»: mezcla armónica con cruce Linkwitz-Riley de graves y atenuación dinámica
                    de medios vocales (Mid-Carve de -5 dB en 1-3 kHz) en A para evitar choque vocal y saturación en mezclas largas.
 """
@@ -47,6 +52,8 @@ TYPE_BASS_SWAP_CLUB = "bass_swap_club"
 TYPE_EDM_BUILD_DROP = "edm_build_drop"
 TYPE_REGGAETON_DYNAMIC = "reggaeton_dynamic"
 TYPE_POP_MELODIC = "pop_melodic"
+TYPE_EQ_SWAP = "eq_swap"
+TYPE_EQ_QUICK = "eq_quick"
 
 TYPES = (
     TYPE_BLEND,
@@ -61,7 +68,20 @@ TYPES = (
     TYPE_EDM_BUILD_DROP,
     TYPE_REGGAETON_DYNAMIC,
     TYPE_POP_MELODIC,
+    TYPE_EQ_SWAP,
+    TYPE_EQ_QUICK,
 )
+EQ_TYPES = (TYPE_EQ_SWAP, TYPE_EQ_QUICK)
+# tipos en los que A y B no suenan a la vez: hasta el corte (`bass_swap_at`) solo A y desde ahí solo B (más la cola del efecto)
+CUT_TYPES = (TYPE_CUT_BAR, TYPE_ECHO_OUT, TYPE_DELAY_DROP, TYPE_REVERB_WASH, TYPE_VINYL_BRAKE, TYPE_EDM_BUILD_DROP)
+# nombre de cada tipo para enseñarlo (ventana de votos, avisos)
+LABELS = {
+    TYPE_BLEND: "mezcla larga", TYPE_CUT_BAR: "corte en el compás", TYPE_ECHO_OUT: "eco de salida", TYPE_FILTER: "filtro",
+    TYPE_REVERB_WASH: "salida con reverb", TYPE_DELAY_DROP: "salida con delay", TYPE_SMART_FILTER_EQ: "filtro y ecualizador",
+    TYPE_VINYL_BRAKE: "freno de vinilo", TYPE_BASS_SWAP_CLUB: "cambio de graves", TYPE_EDM_BUILD_DROP: "subida y drop",
+    TYPE_REGGAETON_DYNAMIC: "relevo de reguetón", TYPE_POP_MELODIC: "fundido melódico", TYPE_EQ_SWAP: "relevo por bandas",
+    TYPE_EQ_QUICK: "relevo rápido", "cut": "corte limpio",
+}
 
 CUT_A_RAMP_S = 0.005            # A baja en 5 ms hasta el corte
 CUT_B_RAMP_S = 0.002            # B sube en 2 ms y está entera en el corte (el golpe no pierde el ataque)
@@ -77,7 +97,7 @@ FILTER_B = (300.0, 20000.0, 0.85)   # paso bajo de B
 FILTER_DRY_S = 0.1              # al principio, A se funde de seco a filtrado en este tiempo (como mínimo)
 
 MIN_GRID_CONFIDENCE = 0.4       # el mismo umbral que `track_analysis`: por debajo, la rejilla no es de fiar
-SAFE_TEMPO_CHANGE = 0.05        # más de un 5 % de cambio de tempo es una duda
+SAFE_TEMPO_CHANGE = mix_planner.MAX_TEMPO_CHANGE    # más cambio de tempo que esto es una duda (B vuelve a su tempo poco a poco)
 SHORT_MIX_S = 8.0               # una mezcla de hasta 8 s ya es «corta»
 LONG_MIX_S = 16.0               # con tonos sin confirmar, una mezcla más larga que esto va con filtro
 ABRUPT_OUTRO_S = 3.0            # un final de menos de 3 s es un final brusco
@@ -366,6 +386,8 @@ def render_typed_parts(a, b, plan: TransitionPlan, kind: str, bpm: float = None,
             return dj_dsp.render_reggaeton_dynamic(a, b, plan, sample_rate=sample_rate), empty
         if kind == TYPE_POP_MELODIC:
             return dj_dsp.render_pop_melodic(a, b, plan, sample_rate=sample_rate), empty
+        if kind in EQ_TYPES:
+            return dj_dsp.render_eq_swap(a, b, plan, quick=kind == TYPE_EQ_QUICK, sample_rate=sample_rate), empty
         c = _cut_point(plan, n, sample_rate)
         dry = _dry_cut(a.astype(np.float64), b.astype(np.float64), c, sample_rate)
         if kind == TYPE_CUT_BAR:
@@ -458,8 +480,9 @@ def choose_type(a_info: dict, b_info: dict, plan: TransitionPlan, bpm_a: float =
             return TYPE_BLEND, "mezcla corta: " + "; ".join(doubts)
         return TYPE_CUT_BAR, "corte en el compás (en vez de una mezcla larga): " + "; ".join(doubts)
 
-    # 3. Final brusco
-    if abrupt:
+    # 3. Final brusco (solo si la mezcla llega hasta él: una mezcla por frases acaba antes, con A ya fuera)
+    a_dur = mix_points.seconds(a_info, "duration")
+    if abrupt and (length <= SHORT_MIX_S + 1e-9 or not a_dur or plan.a_start_s + plan.bass_swap_at > a_dur - ABRUPT_OUTRO_S):
         if (energy_a is not None and energy_a >= 0.75) or profile == "radio":
             return TYPE_DELAY_DROP, "delay drop con ping-pong: " + abrupt_note
         if profile == "chill":
@@ -483,11 +506,13 @@ def choose_type(a_info: dict, b_info: dict, plan: TransitionPlan, bpm_a: float =
             return TYPE_ECHO_OUT, f"eco de salida: disonancia tonal ({tone_a} vs {tone_b}), corte con eco rítmico para disolver choque"
         if energy_a is not None and energy_a >= 0.75 and (energy_a - (energy_b or 0.5)) > 0.2:
             return TYPE_REVERB_WASH, f"washout con reverb: los tonos chocan ({tone_a} y {tone_b}) y la reverb disuelve la disonancia"
-        return TYPE_FILTER, f"filtro: los tonos chocan ({tone_a} y {tone_b}) y el tempo se puede igualar"
+        return TYPE_EQ_QUICK, f"relevo rápido: los tonos chocan ({tone_a} y {tone_b}); se cruza el ritmo y las melodías casi no coinciden"
     if key_score < camelot.SCORE_GOOD:
         what = f"tonos que encajan a medias ({tone_a} y {tone_b})" if tone_a and tone_b else "no se sabe el tono de las dos"
         if length > LONG_MIX_S + 1e-9:
-            return TYPE_FILTER, f"filtro: {what} y la mezcla es larga ({mix_points.fmt_seconds(length)})"
+            return TYPE_EQ_QUICK, f"relevo rápido: {what} y la mezcla es larga ({mix_points.fmt_seconds(length)})"
+        if length > SHORT_MIX_S + 1e-9:
+            return TYPE_EQ_SWAP, f"relevo por bandas: {what}, pero la mezcla no es larga ({mix_points.fmt_seconds(length)})"
         return TYPE_BLEND, f"mezcla: {what}, pero la mezcla es corta ({mix_points.fmt_seconds(length)})"
 
     # 6. Adaptación profesional al género musical y flujo rítmico
@@ -519,8 +544,7 @@ def choose_type(a_info: dict, b_info: dict, plan: TransitionPlan, bpm_a: float =
 
     # 7. Todo encaja: mezcla larga
     tones = "mismo tono" if tone_a == tone_b else f"tonos compatibles ({tone_a} y {tone_b})"
-    if ((energy_a is not None and energy_a >= 0.75 and energy_b is not None and energy_b >= 0.70)
-            or profile == "club") and length > LONG_MIX_S + 1e-9:
-        return TYPE_SMART_FILTER_EQ, f"mezcla inteligente con Mid-Carve: energía alta, {tones} y despeje de medios vocales"
+    if length > SHORT_MIX_S + 1e-9:
+        return TYPE_EQ_SWAP, f"relevo por bandas: rejillas fiables, tempo igualable y {tones}"
 
-    return TYPE_BLEND, f"mezcla larga con cambio de graves: rejillas fiables, tempo igualable y {tones}"
+    return TYPE_BLEND, f"mezcla corta con cambio de graves: rejillas fiables, tempo igualable y {tones}"

@@ -24,21 +24,26 @@ def song(dur, freq, bpm, **kw):
     return dict(dur=dur, freq=freq, bpm=bpm, **kw)
 
 
-# (nombre, canciones, tipo esperado, tipo de plan)
+# (nombre, canciones, tipo esperado, tipo de plan, ¿se fuerza ese tipo aunque la regla elija otro?)
 CASES = [
-    ("mezcla (todo encaja)", {"A": song(70, 220.0, 120.0), "B": song(70, 330.0, 120.0)}, T.TYPE_BLEND, KIND_BLEND),
+    ("relevo por bandas (todo encaja)", {"A": song(70, 220.0, 120.0), "B": song(70, 330.0, 120.0)}, T.TYPE_EQ_SWAP, KIND_BLEND, False),
     ("corte en el compás (rejilla poco fiable)", {"A": song(70, 220.0, 120.0, conf=0.2), "B": song(70, 330.0, 120.0)},
-     T.TYPE_CUT_BAR, KIND_BLEND),
-    ("eco de salida (final brusco)", {"A": song(70, 220.0, 120.0, outro=2), "B": song(70, 330.0, 120.0)}, T.TYPE_ECHO_OUT,
-     KIND_BLEND),
-    ("filtro (tonos que chocan)", {"A": song(70, 220.0, 120.0), "B": song(70, 330.0, 120.0, tone="2B")}, T.TYPE_FILTER, KIND_BLEND),
+     T.TYPE_CUT_BAR, KIND_BLEND, False),
+    ("relevo por bandas (final brusco, pero A ya se ha ido)", {"A": song(70, 220.0, 120.0, outro=2), "B": song(70, 330.0, 120.0)},
+     T.TYPE_EQ_SWAP, KIND_BLEND, False),
+    ("relevo rápido (tonos que chocan)", {"A": song(70, 220.0, 120.0), "B": song(70, 330.0, 120.0, tone="2B")}, T.TYPE_EQ_QUICK,
+     KIND_BLEND, False),
     ("eco de salida en un corte (tempos lejanos)", {"A": song(70, 220.0, 120.0), "B": song(70, 330.0, 150.0)}, T.TYPE_ECHO_OUT,
-     KIND_CUT),
+     KIND_CUT, False),
+    ("mezcla", {"A": song(70, 220.0, 120.0), "B": song(70, 330.0, 120.0)}, T.TYPE_BLEND, KIND_BLEND, True),
+    ("filtro", {"A": song(70, 220.0, 120.0), "B": song(70, 330.0, 120.0, tone="2B")}, T.TYPE_FILTER, KIND_BLEND, True),
     ("eco de salida con B estirada (empalme y cola juntos)", {"A": song(70, 220.0, 120.0, outro=2), "B": song(70, 330.0, 124.0)},
-     T.TYPE_ECHO_OUT, KIND_BLEND),
+     T.TYPE_ECHO_OUT, KIND_BLEND, True),
 ]
+choose = T.choose_type
 
-for name, songs, want, want_plan in CASES:
+for name, songs, want, want_plan, forced in CASES:
+    T.choose_type = (lambda *a_, want=want, **k_: (want, "tipo puesto por la prueba")) if forced else choose
     r = Rig(songs, {"A": "B", "B": None})
     st = r.start()
     plan, kind = st["plan"], st["transition_type"]
@@ -125,6 +130,8 @@ for name, songs, want, want_plan in CASES:
     check(f"{name}: y suena B desde ahí, sin clic", np.array_equal(r.audio()[mark + bd.FADE:mark + SR], B[b_body_after + bd.FADE:b_body_after + SR])
           and max_jump(r.audio()[mark - 500:]) < bd.CLICK)
     r.sess.stop()
+
+T.choose_type = choose
 
 # ---- typed=False: la mezcla clásica aunque el tipo elegido fuera otro --------------------------------------------------------
 songs = CASES[2][1]

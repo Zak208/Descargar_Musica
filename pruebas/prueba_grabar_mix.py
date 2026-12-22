@@ -129,7 +129,9 @@ try:
     out = os.path.join(tmp, "mix.wav")
     seen = []
     t0 = time.monotonic()
-    res = mix_recorder.render_session([a, b, c], S.info_for, out, bars=8, progress=lambda i, n, s: seen.append((i, n, s)))
+    # sin la vuelta gradual de tempo, que alarga o acorta unas décimas cada canción (ver prueba_motor_rampa.py)
+    res = mix_recorder.render_session([a, b, c], S.info_for, out, bars=8, progress=lambda i, n, s: seen.append((i, n, s)),
+                                      tempo_ramp=False)
     wall = time.monotonic() - t0
     audio = read_wav(out)
     info(f"3 canciones de ~1 min: {res['duration_s']:.1f} s de mix en {wall:.1f} s ({res['duration_s'] / wall:.1f}x tiempo real); "
@@ -212,7 +214,7 @@ try:
 
     # ---- 4. clip de una transición suelta -------------------------------------------------------------------------------
     t0 = time.monotonic()
-    clip = mix_recorder.render_transition_clip(a, b, S.meta[a], S.meta[b], context_s=12.0, bars=8)
+    clip = mix_recorder.render_transition_clip(a, b, S.meta[a], S.meta[b], context_s=12.0, bars=8, tempo_ramp=False)
     took = time.monotonic() - t0
     pl = clip.plan
     want = (12.0 + pl.length_s + 12.0) * SR

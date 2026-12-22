@@ -11,11 +11,18 @@ en milisegundos) y devuelve un `TransitionPlan`. Cómo decide:
   mezclan sin tocar nada). Más allá de ±8 % el cambio se oye (suena artificial): entonces **corte limpio**, con su motivo.
 - **Con rejillas** en las dos: la mezcla dura `bars` compases de A (16 por defecto; si pasan de 32 s, se parten por la
   mitad hasta caber, para seguir siendo una frase; también se parten si pasan de un tercio de B o si tras la mezcla a B no
-  le quedaría al menos 1 s de cuerpo). Empieza en el comienzo de frase de A (múltiplo de 16 compases y, si
+  le quedaría al menos 1 s de cuerpo, y si los dos cuerpos, sin contar la intro de B ni el final de A, fueran a sonar juntos más
+  de `MAX_BODY_BARS` compases: un DJ cruza intro con final, no estribillo con estribillo). Empieza en el comienzo de frase de A (múltiplo de 16 compases y, si
   no cabe ninguno, de 8) más cercano al punto de partida, siempre a partir de la mitad de la canción y con sitio para
   la mezcla entera antes de que A acabe. B entra en el comienzo de frase suyo (múltiplo de 8 compases) más cercano al
   punto en que su cuerpo llegaría al acabar la mezcla. El cambio de graves cae en el comienzo de compás más cercano a la
-  mitad.
+  mitad; con estructura en las dos, en el comienzo de compás que deja menos hueco de graves (`_bass_swap`).
+- **Entrada del ritmo de B** (`_groove_start`, con estructura): el bajo suele entrar bastante después que la intro por energía
+  (una estrofa cantada sin bombo ya cuenta como cuerpo). Si se sabe dónde entra (hasta el segundo `GROOVE_MAX_S`), B arranca
+  para que ese compás caiga en el cambio de graves: A suelta el bajo cuando B lo trae. Ese compás es un comienzo de frase real
+  de B, así que manda sobre los múltiplos de 8 contados desde el primer golpe.
+- **Corte por tempo**: B no entra por su intro floja, sino donde arranca su ritmo o su cuerpo (`_strong_entry`): tras un corte
+  no hay otra canción debajo que tape una intro.
 - **Sin rejillas** (falta alguna): el punto de la fase 8 tal cual, con el tempo igualado si se sabe el BPM de las dos.
 - **Con datos que faltan**: nunca falla; devuelve un corte limpio con el motivo.
 - **Con estructura** (`structure` en la ficha: el dict de `structure.analyse`, ya leído con `track_analysis.structure_from`;
@@ -41,6 +48,12 @@ MIN_BARS = 4                    # una mezcla por frases de menos de 4 compases n
 B_BODY_MIN_S = 1.0              # tras la mezcla, a B le debe quedar al menos esto de cuerpo (el motor lo exige)
 VOCAL_SHORTEN = 0.6             # voz de las dos en más de esto de la mezcla: se prueba una frase más corta (peso bajo)
 VOCAL_LONG_S = 16.0             # solo con mezclas más largas que esto
+MAX_BODY_BARS = 4               # compases que pueden sonar a la vez los cuerpos de las dos (sin contar intro de B ni final de A)
+GROOVE_MAX_S = 32.0             # si el ritmo de B entra más tarde, no se busca (se saltaría demasiada canción)
+GROOVE_WINDOW_S = 4             # el bajo «ha entrado» si la media de estos segundos...
+GROOVE_DROP = 0.15              # ...está a menos de esto (4,5 dB) de los graves medianos de la canción
+SWAP_PHRASE_BONUS = 0.03        # cambio de graves: ventaja de caer en múltiplo de 4 compases (la curva de graves va de 0 a 1)
+SWAP_MIDDLE_WEIGHT = 0.03       # y lo que se paga por alejarse del todo de la mitad de la mezcla
 
 
 def _number(value):
@@ -82,6 +95,69 @@ def _phrase_starts(grid: BeatGrid, near: float, multiple: int) -> tuple:
 def _closest(candidates, target, low, high):
     fit = [t for t in candidates if low - 1e-6 <= t <= high + 1e-6]
     return min(fit, key=lambda t: abs(t - target)) if fit else None
+
+
+def _entry_limit(info) -> float:
+    dur = mix_points.seconds(info, "duration")
+    return min(GROOVE_MAX_S, dur / mix_points.TRACK_SHARE) if dur else GROOVE_MAX_S
+
+
+def _groove_start(info):
+    """Segundo en que entra el ritmo de una canción (el bajo, y nunca antes de que acabe su intro), o None si no hay curva de
+    graves o entra demasiado tarde."""
+    bass = (_structure(info) or {}).get("bass")
+    if not bass:
+        return None
+    limit = _entry_limit(info)
+    enough = sorted(bass)[len(bass) // 2] - GROOVE_DROP
+    for t in range(min(int(limit) + 1, len(bass) - GROOVE_WINDOW_S)):
+        if _curve_mean(bass, t, t + GROOVE_WINDOW_S) >= enough:
+            start = max(float(t), mix_points.seconds(info, "intro") or 0.0)
+            return start if start <= limit else None
+    return None
+
+
+def _strong_entry(info, grid, default):
+    """Instante de B donde entrar tras un corte: el comienzo de compás más cercano a la entrada de su ritmo o, si no se sabe, al
+    final de su intro. `default` si no hay ni una cosa ni otra, o si habría que saltarse demasiado."""
+    start = _groove_start(info)
+    if start is None:
+        start = mix_points.seconds(info, "intro")
+        if start is None or not mix_points.MIN_INTRO_S <= start <= _entry_limit(info):
+            return default
+    return start if grid is None else max(0.0, grid.bar_time(round(grid.bar_at(start))))
+
+
+def _body_overlap(a_dur, outro_a, intro_b, a_start, b_start, length, ratio) -> float:
+    """Segundos de la mezcla en que suenan a la vez el cuerpo de A (antes de su final) y el de B (después de su intro)."""
+    a_until = min(length, a_dur - (outro_a or 0.0) - a_start)
+    b_from = max(0.0, (intro_b - b_start) / ratio)
+    return max(0.0, a_until - b_from)
+
+
+def _curve_mean(curve, t0, t1):
+    """Media de una curva de la estructura (un valor por segundo) entre dos instantes; 0 si no hay nada ahí."""
+    part = curve[max(0, int(t0)):max(int(t0) + 1, math.ceil(t1))]
+    return sum(part) / len(part) if part else 0.0
+
+
+def _bass_swap(grid_a, bars, a_start, b_start, length, ratio, bass_a, bass_b) -> float:
+    """Instante (desde el principio de la mezcla) del cambio de graves. Sin las curvas de graves de las dos (`structure`), el
+    comienzo de compás más cercano a la mitad. Con ellas, el comienzo de compás k que deja más graves sonando, contando los de A
+    hasta k y los de B desde k (así no hay un tramo sin bajo porque B aún va por su intro), con una pequeña preferencia por los
+    múltiplos de 4 compases y por la mitad. Nunca en el primer cuarto de la mezcla ni en su último comienzo de compás."""
+    middle = grid_a.bar_time(round(grid_a.bar_at(a_start + length / 2))) - a_start
+    if not bass_a or not bass_b:
+        return min(max(middle, 0.0), length)
+    bar = length / bars
+    low_a = [_curve_mean(bass_a, a_start + k * bar, a_start + (k + 1) * bar) for k in range(bars)]
+    low_b = [_curve_mean(bass_b, b_start + k * bar * ratio, b_start + (k + 1) * bar * ratio) for k in range(bars)]
+
+    def score(k):
+        return ((sum(low_a[:k]) + sum(low_b[k:])) / bars + (SWAP_PHRASE_BONUS if k % 4 == 0 else 0.0)
+                - SWAP_MIDDLE_WEIGHT * abs(k - bars / 2) / (bars / 2))
+
+    return max(range(max(1, bars // 4), bars), key=score) * bar
 
 
 def optimal_bars_for_genre(genre_a: str, genre_b: str = None, default_bars: int = 16) -> int:
@@ -133,7 +209,7 @@ def plan_transition(a: dict, b: dict, bars: int = None) -> TransitionPlan:
         a_cut = grid_a.next_bar_time(base.a_start_s) if grid_a is not None else base.a_start_s
         if a_cut > mix_points.seconds(a, "duration"):
             a_cut = base.a_start_s
-        b_cut = grid_b.next_bar_time(base.b_start_s) if grid_b is not None else base.b_start_s
+        b_cut = _strong_entry(b, grid_b, grid_b.next_bar_time(base.b_start_s) if grid_b is not None else base.b_start_s)
         return mix_points.cut(a_cut, b_cut,
                               f"corte limpio: los tempos están demasiado lejos (haría falta {_pct(ratio)} y el máximo "
                               f"es ±{round(MAX_TEMPO_CHANGE * 100)} %)")
@@ -173,12 +249,16 @@ def _phrased(a, b, grid_a: BeatGrid, grid_b: BeatGrid, ratio: float, bars: int, 
     a_dur = mix_points.seconds(a, "duration")
     b_dur = mix_points.seconds(b, "duration")
     intro_b = mix_points.seconds(b, "intro") or 0.0
+    outro_a = mix_points.seconds(a, "outro")
     sa, sb = _structure(a), _structure(b)
     st = None
     if sa is not None or sb is not None:
         from services import structure as st            # solo si hay estructura (el planificador sigue siendo puro)
     ev_a, ev_b = (sa or {}).get("events"), (sb or {}).get("events")
     voc_a, voc_b = (sa or {}).get("vocal"), (sb or {}).get("vocal")
+    bass_a, bass_b = (sa or {}).get("bass"), (sb or {}).get("bass")
+    groove_b = _groove_start(b)
+    body_b = intro_b if groove_b is None else groove_b
     clash, keep, vocal_tried = None, None, False
     max_len = 64.0 if bars >= 32 else mix_points.MAX_MIX_S
     while grid_a.bar_s * bars > max_len and bars > MIN_BARS:
@@ -198,6 +278,9 @@ def _phrased(a, b, grid_a: BeatGrid, grid_b: BeatGrid, ratio: float, bars: int, 
                 target_b = max(0.0, intro_b - length * ratio)
                 high_b = b_dur / 2 if b_dur else math.inf
                 b_start = _closest(_phrase_starts(grid_b, target_b, B_PHRASE), target_b, 0.0, high_b)
+                if groove_b is not None:                # su ritmo, en el cambio de graves (a la mitad); si no da, desde el principio
+                    first = math.ceil(grid_b.bar_at(0.0) - 1e-6)
+                    b_start = grid_b.bar_time(max(first, round(grid_b.bar_at(groove_b)) - bars // 2))
                 if b_start is None:
                     b_start = _closest((grid_b.next_bar_time(0.0),), target_b, 0.0, high_b)
 
@@ -206,9 +289,14 @@ def _phrased(a, b, grid_a: BeatGrid, grid_b: BeatGrid, ratio: float, bars: int, 
 
                 if not fits(b_start):
                     b_start = None                      # el cuerpo de B no llegaría a sonar: frase más corta
-                notes = []
+                if (b_start is not None and bars // 2 >= MIN_BARS and mix_points.seconds(b, "intro") is not None
+                        and _body_overlap(a_dur, outro_a, body_b, a_start, b_start, length, ratio)
+                        > MAX_BODY_BARS * grid_a.bar_s + 1e-6):
+                    bars //= 2                          # las dos canciones enteras a la vez demasiado rato: frase más corta
+                    continue
+                notes = ["la que entra, con su ritmo en el cambio de graves"] if groove_b is not None else []
                 if b_start is not None and st is not None:
-                    cand = st.drop_aligned_b_start(ev_a, ev_b, a_start, length, ratio, grid_b)
+                    cand = None if groove_b is not None else st.drop_aligned_b_start(ev_a, ev_b, a_start, length, ratio, grid_b)
                     if (cand is not None and abs(cand - b_start) > 1e-6 and fits(cand)
                             and _phrase_rank(grid_b, cand) >= _phrase_rank(grid_b, b_start)
                             and not st.drops_overlap(a_start, length, ratio, cand, ev_a, ev_b)):
@@ -220,9 +308,7 @@ def _phrased(a, b, grid_a: BeatGrid, grid_b: BeatGrid, ratio: float, bars: int, 
                         bars //= 2
                         continue
                 if b_start is not None:
-                    middle = a_start + length / 2
-                    swap = grid_a.bar_time(round(grid_a.bar_at(middle))) - a_start
-                    swap = min(max(swap, 0.0), length)
+                    swap = _bass_swap(grid_a, bars, a_start, b_start, length, ratio, bass_a, bass_b)
                     why = (f"mezcla de {bars} compases ({mix_points.fmt_seconds(length)}) desde un comienzo de frase "
                            f"de {multiple} compases; " + ("; ".join(notes) if notes else "la que entra, desde un comienzo de frase suyo"))
                     if clash is not None:

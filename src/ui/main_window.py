@@ -389,12 +389,12 @@ class MainWindow(QMainWindow, PlaybackMixin, ListsMixin, HomeMixin, SearchMixin,
         from ui.dragdrop import copy_into
         n = len(files)
         if not ask_confirm(self, "Añadir a tu música",
-                           f"¿Quieres añadir {n} canción{'es' if n != 1 else ''} a tu música? Se copiarán a tu carpeta de música.",
+                           f"¿Quieres añadir {n} {'canciones' if n != 1 else 'canción'} a tu música? Se copiarán a tu carpeta de música.",
                            ok="Añadir"):
             return
         copied = copy_into(str(get_download_dir()), files)
         if copied:
-            self.notify(f"{len(copied)} canción{'es' if len(copied) != 1 else ''} añadida{'s' if len(copied) != 1 else ''} a tu música")
+            self.notify(f"{len(copied)} {'canciones' if len(copied) != 1 else 'canción'} añadida{'s' if len(copied) != 1 else ''} a tu música")
             self.rescan_library()
         else:
             self.notify("Esas canciones ya estaban en tu música.")

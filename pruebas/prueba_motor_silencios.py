@@ -24,7 +24,7 @@ def longest_gap_ms(x):
 
 
 # ---- corte limpio (tempos lejanos) con A acabada en silencio y B que empieza callada -------------------------------------------
-SONGS = {"A": song(70, 220.0, 120.0, outro=16, silence=[(50.0, 70.0)]), "B": song(70, 330.0, 150.0, silence=[(0.0, 1.7)])}
+SONGS = {"A": song(70, 220.0, 120.0, outro=16, silence=[(50.0, 70.0)]), "B": song(70, 330.0, 150.0, intro=0, silence=[(0.0, 1.7)])}   # sin intro: con ella entraría en su cuerpo
 for typed in (False, True):
     r = Rig(SONGS, {"A": "B"}, typed=typed)
     st = r.start()

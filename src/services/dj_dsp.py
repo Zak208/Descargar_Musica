@@ -148,15 +148,15 @@ def band_gains(n: int, points, sample_rate: int = SAMPLE_RATE):
     for t, g in pts[1:]:
         times.append(max(t, times[-1] + MIN_RAMP_S))
         gains.append(g)
-    times = np.asarray(times)
-    gains = np.asarray(gains)
-    t = np.arange(n, dtype=np.float64) / sample_rate
-    if len(times) == 1:
-        return np.full(n, gains[0], dtype=np.float32)
-    seg = np.clip(np.searchsorted(times, t, side="right") - 1, 0, len(times) - 2)
-    u = np.clip((t - times[seg]) / (times[seg + 1] - times[seg]), 0.0, 1.0)
-    s = u * u * (3.0 - 2.0 * u)
-    return (gains[seg] + (gains[seg + 1] - gains[seg]) * s).astype(np.float32)
+    edges = [min(max(math.ceil(t * sample_rate), 0), n) for t in times]     # primera muestra de cada tramo
+    out = np.empty(n, dtype=np.float32)
+    out[:edges[0]] = gains[0]
+    out[edges[-1]:] = gains[-1]
+    for i in range(len(times) - 1):
+        u = np.arange(edges[i], edges[i + 1], dtype=np.float64)
+        u = (u / sample_rate - times[i]) / (times[i + 1] - times[i])
+        out[edges[i]:edges[i + 1]] = gains[i] + (gains[i + 1] - gains[i]) * (u * u * (3.0 - 2.0 * u))
+    return out
 
 
 def eq_apply(x, low_gain=1.0, mid_gain=1.0, high_gain=1.0, low_hz: float = LOW_HZ, high_hz: float = HIGH_HZ,
@@ -272,6 +272,56 @@ def render_transition(a, b, plan, sample_rate: int = SAMPLE_RATE):
            + (bass_a - fade_a)[:, None] * _lowpass(a, LOW_HZ, sample_rate)
            + (bass_b - fade_b)[:, None] * _lowpass(b, LOW_HZ, sample_rate))
     return out.astype(np.float32)
+
+
+# ------------------------------------------------------------------ relevo por bandas (como con los mandos de una mesa)
+
+EQ_HIGH_SHARE = 0.4             # los agudos se cruzan en esta parte de la mezcla, desde el principio
+EQ_MID_HALF = 0.25              # medios: medio cruce a cada lado del cambio de graves, en fracción de la mezcla
+EQ_MID_HALF_QUICK = 0.05        # lo mismo en el relevo rápido (tonos que chocan): casi nunca suenan las dos melodías
+EQ_MID_HINT = 0.22              # medios de B antes de su cruce (fracción de 90 grados: 0,22 es un 34 %), solo en el normal
+
+
+def _swap_time(n: int, plan, sample_rate: int):
+    """(instante del cambio de graves con sitio para el paso entero, lo que dura el paso, lo que dura la mezcla), en segundos."""
+    length = n / sample_rate
+    step = min(SWAP_STEP_S, length)
+    return min(max(float(plan.bass_swap_at), step / 2.0), length - step / 2.0), step, length
+
+
+def eq_mid_gains(n: int, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE):
+    """(medios de A, medios de B) del relevo por bandas: potencia constante, alrededor del cambio de graves."""
+    np = _np()
+    swap, _, length = _swap_time(n, plan, sample_rate)
+    half = (EQ_MID_HALF_QUICK if quick else EQ_MID_HALF) * length
+    lo, hi = max(0.0, swap - half), min(length, swap + half)
+    points = [(0.0, 0.0), (lo, 0.0 if quick else EQ_MID_HINT), (hi, 1.0)] if lo > 0.05 * length else [(0.0, 0.0), (hi, 1.0)]
+    angle = band_gains(n, points, sample_rate).astype(np.float64) * (math.pi / 2.0)
+    return np.cos(angle), np.sin(angle)
+
+
+def eq_swap_gains(n: int, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE):
+    """Ganancias del relevo por bandas: ((graves, medios, agudos) de A, (graves, medios, agudos) de B), arrays de n muestras.
+    Orden de un DJ con el ecualizador: primero entran los agudos de B, luego sus medios y el bajo cambia de golpe en
+    `plan.bass_swap_at`. Medios y agudos con potencia constante en cada banda (nunca suben las dos a la vez); los graves suman 1.
+    Empieza con A sola (1, 1, 1) y (0, 0, 0) y acaba con B sola."""
+    np = _np()
+    swap, step, length = _swap_time(n, plan, sample_rate)
+    low_b = band_gains(n, [(swap - step / 2.0, 0.0), (swap + step / 2.0, 1.0)], sample_rate).astype(np.float64)
+    mid_a, mid_b = eq_mid_gains(n, plan, quick, sample_rate)
+    high = band_gains(n, [(0.0, 0.0), (EQ_HIGH_SHARE * length, 1.0)], sample_rate).astype(np.float64) * (math.pi / 2.0)
+    return (1.0 - low_b, mid_a, np.cos(high)), (low_b, mid_b, np.sin(high))
+
+
+def render_eq_swap(a, b, plan, quick: bool = False, sample_rate: int = SAMPLE_RATE):
+    """Relevo por bandas (ver `eq_swap_gains`) de A a B durante `plan.length_s`. Mismas entradas y salida que
+    `render_transition`; con un plan de corte, ese mismo corte."""
+    length = int(round(float(plan.length_s) * sample_rate))
+    if plan.kind == KIND_CUT or length <= 0:
+        return render_transition(a, b, plan, sample_rate)
+    gains_a, gains_b = eq_swap_gains(length, plan, quick, sample_rate)
+    return (eq_apply(_fit(_to_stereo(a), length), *gains_a, sample_rate=sample_rate)
+            + eq_apply(_fit(_to_stereo(b), length), *gains_b, sample_rate=sample_rate))
 
 
 # ------------------------------------------------------------------ filtros modelados y tallado de medios

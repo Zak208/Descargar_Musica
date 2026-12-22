@@ -47,6 +47,8 @@ logger = logging.getLogger(__name__)
 CHANNELS = 2
 MAX_SECONDS = 480                      # 8 minutos de resultado como máximo (44,1 kHz estéreo float32: unos 170 MB)
 MIN_RATIO, MAX_RATIO = 0.5, 2.0        # fuera de este margen el estiramiento suena a máquina: no se hace
+RAMP_STEPS = 64                        # escalones de la rampa de tempo: de uno a otro cambia como mucho un 0,13 % (no se oye)
+RAMP_FRAME = 256                       # muestras por bloque con rampa: el tempo se cambia con esa precisión (6 ms)
 RUBBERBAND_OPTIONS = "transients=crisp:detector=percussive:phase=independent:window=standard:channels=together"
 
 _numpy_module = None
@@ -58,12 +60,12 @@ def _numpy():
     """numpy, cargado la primera vez que se pide (tarda un poco y no hace falta si nadie usa el modo DJ), o None."""
     global _numpy_module, _numpy_checked
     if not _numpy_checked:
-        _numpy_checked = True
         try:
             import numpy
             _numpy_module = numpy
         except ImportError:                # depende de cómo esté instalado
             _numpy_module = None
+        _numpy_checked = True              # al final: con otro hilo cargando a la vez, marcarlo antes le diría que no hay numpy
     return _numpy_module
 
 
@@ -71,18 +73,27 @@ def rubberband_available() -> bool:
     """¿Esta compilación de FFmpeg trae el filtro `rubberband`? Se pregunta una sola vez (`ffmpeg -filters`)."""
     global _rubberband_cache
     if _rubberband_cache is None:
-        _rubberband_cache = False
+        found = False                      # la respuesta se guarda al final: otro hilo no debe leer un «no» provisional
         ffmpeg = FFmpegService.get_ffmpeg_path()
         if ffmpeg:
             try:
                 out = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-filters"], capture_output=True, timeout=30).stdout
-                _rubberband_cache = any(line.split()[1:2] == [b"rubberband"] for line in out.splitlines())
+                found = any(line.split()[1:2] == [b"rubberband"] for line in out.splitlines())
             except Exception as e:
                 logger.warning(f"No se pudo comprobar si FFmpeg trae rubberband: {e}")
+        _rubberband_cache = found
     return _rubberband_cache
 
 
-def _command(ffmpeg: str, path: str, tempo_ratio: float, start_s: float, duration_s, options: str) -> list[str]:
+def _ramp_commands(tempo_ratio: float, ramp) -> str:
+    """Las órdenes de `asendcmd` que llevan el tempo de `tempo_ratio` a 1 entre `ramp[0]` y `ramp[0] + ramp[1]` (segundos del
+    original desde el principio del trozo), en `RAMP_STEPS` escalones."""
+    start, length = ramp
+    return ";".join(f"{start + length * i / RAMP_STEPS:.4f} rubberband tempo "
+                    f"{tempo_ratio + (1.0 - tempo_ratio) * (i + 1) / RAMP_STEPS:.9f}" for i in range(RAMP_STEPS))
+
+
+def _command(ffmpeg: str, path: str, tempo_ratio: float, start_s: float, duration_s, options: str, ramp=None) -> list[str]:
     stretch = abs(tempo_ratio - 1.0) > 1e-9
     # Tope de memoria: como mucho MAX_SECONDS de resultado, que son MAX_SECONDS * ratio segundos del original
     source_s = MAX_SECONDS * tempo_ratio if duration_s is None else min(duration_s, MAX_SECONDS * tempo_ratio)
@@ -92,6 +103,8 @@ def _command(ffmpeg: str, path: str, tempo_ratio: float, start_s: float, duratio
     cmd += ["-t", f"{source_s:.6f}", "-i", path, "-vn", "-sn", "-dn"]
     # El formato final (estéreo, 44,1 kHz) se fija ANTES de estirar: rubberband trabaja ya con el audio definitivo
     chain = f"aformat=sample_rates={SAMPLE_RATE}:channel_layouts=stereo"
+    if stretch and ramp is not None:
+        chain += f",asetnsamples=n={RAMP_FRAME}:p=0,asendcmd=c='{_ramp_commands(tempo_ratio, ramp)}'"
     if stretch:
         chain += f",rubberband=tempo={tempo_ratio:.9f}:{options}"
     cmd += ["-af", chain, "-ac", str(CHANNELS), "-ar", str(SAMPLE_RATE), "-f", "f32le", "-"]
@@ -99,12 +112,16 @@ def _command(ffmpeg: str, path: str, tempo_ratio: float, start_s: float, duratio
 
 
 def load(path: str, tempo_ratio: float = 1.0, start_s: float = 0.0, duration_s: float | None = None,
-         timeout: int = 300, options: str = RUBBERBAND_OPTIONS):
+         timeout: int = 300, options: str = RUBBERBAND_OPTIONS, ramp=None):
     """Audio estéreo float32 a 44.100 Hz, forma (n, 2) con valores de -1 a 1 (pueden pasar un poco de 1 en mp3), o None.
 
     `tempo_ratio`: factor de velocidad sin cambiar el tono (1,08 = un 8 % más deprisa; el resultado dura 1/1,08).
     `start_s`: desde dónde, en segundos del original. `duration_s`: cuánto, en segundos del original (None = hasta el final,
     con el tope de 8 minutos de resultado). Correspondencia: t_original -> (t_original - start_s) / tempo_ratio.
+    `ramp`: (desde, cuánto), en segundos del original contados desde `start_s`: ahí el tempo vuelve de `tempo_ratio` a 1 de
+    forma continua, en una sola pasada y sin empalmes. Tras ella el audio va a tempo 1, desplazado unas decenas de ms de lo que
+    diría la cuenta (rubberband aplica cada cambio a lo que ya tenía en su memoria): quien lo empalme con el original debe
+    buscar el punto exacto (ver `dj_engine._ramp_align`).
     Devuelve None si: la razón está fuera de 0,5 a 2,0 o no es un número, hay que estirar y no hay rubberband, no hay numpy o
     FFmpeg, el archivo no existe o no se puede leer, o no queda audio en ese tramo. Nunca lanza excepciones."""
     try:
@@ -124,7 +141,7 @@ def load(path: str, tempo_ratio: float = 1.0, start_s: float = 0.0, duration_s: 
     if abs(tempo_ratio - 1.0) > 1e-9 and not rubberband_available():
         return None
     try:
-        out = subprocess.run(_command(ffmpeg, path, tempo_ratio, start_s, duration_s, options),
+        out = subprocess.run(_command(ffmpeg, path, tempo_ratio, start_s, duration_s, options, ramp),
                              capture_output=True, timeout=timeout).stdout
     except Exception as e:
         logger.warning(f"No se pudo cargar {path} para el motor de mezcla: {e}")

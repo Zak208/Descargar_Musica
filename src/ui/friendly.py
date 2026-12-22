@@ -5,6 +5,8 @@ def friendly_error(raw) -> str:
     """Devuelve una explicación sencilla del problema, sin jerga técnica."""
     text = str(raw or "").lower()
 
+    if "not a bot" in text:         # no es la canción: YouTube está frenando esta conexión
+        return "YouTube ha limitado tu conexión por ahora. Espera un rato antes de reintentar."
     if any(k in text for k in ("getaddrinfo", "urlopen", "connection", "timed out", "timeout",
                                "network", "name or service", "temporary failure", "unreachable",
                                "max retries", "ssl")):
@@ -14,10 +16,14 @@ def friendly_error(raw) -> str:
         except Exception:
             pass
         return "No hay conexión a internet. Revisa tu conexión e inténtalo de nuevo."
+    if "requested format is not available" in text:
+        return "YouTube no ofrece ahora el audio de esta canción. Prueba más tarde o con otra versión."
     if any(k in text for k in ("private video", "unavailable", "removed", "not available",
                                "copyright", "blocked", "no longer available", "terminated")):
         return "Esta canción no está disponible. Prueba con otra versión."
-    if any(k in text for k in ("age-restricted", "age restricted", "sign in", "confirm your age", "log in", "login required")):
+    if any(k in text for k in ("age-restricted", "age restricted", "confirm your age")):
+        return "Esta canción tiene restricción de edad y no se puede descargar sin iniciar sesión."
+    if any(k in text for k in ("sign in", "log in", "login required")):
         return "Esta canción requiere iniciar sesión y no se puede descargar."
     if "ffmpeg" in text or "ffprobe" in text:
         return "Falta un componente de audio. Cierra y vuelve a abrir la aplicación."
@@ -27,4 +33,6 @@ def friendly_error(raw) -> str:
         return "No hay espacio suficiente en el disco."
     if "http error 429" in text or "too many requests" in text:
         return "Demasiadas peticiones seguidas. Espera un momento e inténtalo otra vez."
+    if "http error 403" in text:
+        return "El servidor ha rechazado la descarga. Espera un rato e inténtalo de nuevo."
     return "Algo no ha ido bien. Inténtalo de nuevo en unos segundos."

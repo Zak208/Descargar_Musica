@@ -117,7 +117,7 @@ def run_pair(a_path, b_path, infos, limit, **session_kw):
             else:
                 b_part = pcm_loader.load(b_path, tempo_ratio=ratio, start_s=plan.b_start_s, duration_s=plan.length_s * ratio)[:n]
                 b_part = b_part * np.float32(b_tr.gain)
-            split = (transition_types._cut_point(plan, n, SR) if kind in (transition_types.TYPE_CUT_BAR, transition_types.TYPE_ECHO_OUT)
+            split = (transition_types._cut_point(plan, n, SR) if kind in transition_types.CUT_TYPES + transition_types.EQ_TYPES
                      else n // 2)
         # con la ganancia de entrada, los trozos tal cual entraron en la mezcla (el puntuador debe medir lo que se le pasó)
         ga, gb = (10 ** (check.get(key, 0.0) / 20.0) for key in ("a_end_gain_db", "entry_gain_db"))
@@ -156,7 +156,7 @@ def run_pair(a_path, b_path, infos, limit, **session_kw):
         # se mide como lo que es: con corte en el compás o eco, un corte en `split`
         grid_b = infos.get(norm(b_path), {}).get("beatgrid")
         plan_s, ap, bp = plan, a_part, b_part
-        if cut or kind in (transition_types.TYPE_CUT_BAR, transition_types.TYPE_ECHO_OUT):
+        if cut or kind in transition_types.CUT_TYPES:
             ap, bp = a_part[:split], b_part[split:] if not cut else b_part
             plan_s = TransitionPlan(plan.a_start_s, plan.b_start_s, 0.0, 1.0, None, KIND_CUT, plan.reason)
         ia, ib = infos.get(norm(a_path), {}), infos.get(norm(b_path), {})
@@ -170,7 +170,7 @@ def run_pair(a_path, b_path, infos, limit, **session_kw):
         # brusco que no sea ese cambio (el puntuador con el cambio de A a B ya contado como «esperado»). Se da el mayor.
         loud_raw = (m.get("loudness_step_db") or {}).get("value")
         loud = loud_raw
-        if cut or kind in (transition_types.TYPE_CUT_BAR, transition_types.TYPE_ECHO_OUT):
+        if cut or kind in transition_types.CUT_TYPES:
             k_ = len(ap)
             gain_a = (np.arange(n) < k_).astype(np.float64)
             dyn = ts._loudness(np, mix, ts._place(np, ap, 0, n), ts._place(np, bp, k_, n), gain_a, 1.0 - gain_a,

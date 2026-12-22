@@ -1,8 +1,8 @@
-"""Rampa de vuelta al tempo original de B tras una mezcla con B estirada (dj_engine.EngineSession(tempo_ramp=True)): tres tramos
-de 2 s con el tempo cada vez más cerca de 1,0, cargados con el cargador y empalmados con el fundido de 20 ms. Con el cargador
-falso (estirado exacto) se compara lo que sale con la canción ideal (B leída con la misma curva de tempo): fase de golpes
-continua, sin clic, cuerpo de B en su sitio, posiciones y seek. Con FFmpeg y rubberband, una medida de verdad: dónde caen los
-golpes de B tras la mezcla con y sin rampa (error frente a su sitio ideal, en ms).
+"""Vuelta gradual al tempo original de B tras una mezcla con B estirada (dj_engine.EngineSession(tempo_ramp=True), lo normal): el
+tempo pasa del de A al de B en 16 s de forma continua, en una sola carga, y al final se une al cuerpo original en el punto que da
+la correlación. Con un cargador falso (estirado exacto, calculado aquí por integración numérica) se compara lo que sale con la
+canción ideal: fase continua, sin clic, cuerpo de B en su sitio, posiciones y seek. Con FFmpeg y rubberband, dónde caen los golpes
+de B tras la mezcla con y sin rampa, y que no aparezca ningún ataque de más.
 Se ejecuta desde la carpeta del proyecto:  python pruebas/prueba_motor_rampa.py"""
 import logging
 import os
@@ -31,76 +31,102 @@ def song(dur, freq, bpm, **kw):
     return dict(dur=dur, freq=freq, bpm=bpm, **kw)
 
 
-def tempo_curve(plan, out0):
-    """(tramos) de la curva de tempo de B tras la mezcla: [(salida desde, salida hasta, tiempo de B al empezar, razón)]."""
-    r = float(plan.tempo_ratio_b)
-    t = plan.b_start_s + plan.length_s * r
-    o = out0
-    segs = []
-    for i in range(1, dj_engine.RAMP_STEPS + 1):
-        ri = r + (1.0 - r) * i / (dj_engine.RAMP_STEPS + 1)
-        segs.append((o, o + dj_engine.RAMP_SEG_S, t, ri))
-        t += dj_engine.RAMP_SEG_S * ri
-        o += dj_engine.RAMP_SEG_S
-    segs.append((o, o + 3600.0, t, 1.0))
-    return segs
+OUT_GRID = 1.0 / 1000           # paso (s de B) con que se integra la curva de tempo
 
 
-def b_time(segs, out_s):
-    for o0, o1, t0, r in segs:
-        if o0 <= out_s < o1:
-            return t0 + (out_s - o0) * r
-    return None
+def b_times(ratio, from_s, ramp_s, total_s):
+    """(instantes de salida, instantes de B) desde el principio de un trozo: tempo `ratio` hasta `from_s` de B, luego una recta
+    hasta 1,0 durante `ramp_s` de B y 1,0 después. Por integración numérica (no usa las fórmulas de dj_engine)."""
+    b_ = np.arange(0.0, total_s + OUT_GRID, OUT_GRID)
+    mid = b_[:-1] + OUT_GRID / 2
+    tempo = ratio + (1.0 - ratio) * np.clip((mid - from_s) / ramp_s, 0.0, 1.0)
+    return np.concatenate(([0.0], np.cumsum(OUT_GRID / tempo))), b_
+
+
+class RampLoader(bd.FakeLoader):
+    """El cargador falso del banco, que además sabe volver a tempo 1,0 poco a poco (`ramp`, como `pcm_loader.load`)."""
+    late_s = 0.02                       # desplazamiento de la rampa, como el que deja rubberband: el motor debe encontrarlo
+
+    def __call__(self, path, tempo_ratio=1.0, start_s=0.0, duration_s=None, ramp=None):
+        if ramp is None:
+            return super().__call__(path, tempo_ratio, start_s, duration_s)
+        self.calls.append((path, tempo_ratio, start_s, duration_s, "rampa"))
+        out_t, b_ = b_times(tempo_ratio, ramp[0] - self.late_s, ramp[1], duration_s)
+        full = self.full(path)
+        idx = (start_s + np.interp(np.arange(int(out_t[-1] * SR)) / SR, out_t, b_)) * SR
+        return np.stack([np.interp(idx, np.arange(len(full)), full[:, ch]) for ch in range(2)], axis=1).astype(np.float32)
 
 
 # ---- cargador falso: lo que sale es B leída con la curva de tempo, sin saltos de fase ---------------------------------------
-SONGS = {"A": song(70, 220.0, 120.0), "B": song(70, 330.0, 124.0)}
-r = Rig(SONGS, {"A": "B", "B": None}, tempo_ramp=True)
+plain_loader = bd.FakeLoader
+bd.FakeLoader = RampLoader
+SONGS = {"A": song(100, 220.0, 120.0), "B": song(100, 330.0, 124.0)}
+r = Rig(SONGS, {"A": "B", "B": None})
 st = r.start()
 plan = st["plan"]
 ratio = float(plan.tempo_ratio_b)
 calls = [c for c in r.fake.calls if c[0] == "B" and c[1] != 1.0]
-want = [ratio + (1.0 - ratio) * i / 4 for i in range(1, 4)]
-check(f"mezcla con B estirada ({ratio:.4f}) y 3 tramos de rampa cargados con razones {', '.join(f'{c[1]:.4f}' for c in calls[1:])}",
-      st["transition_type"] == "blend" and len(calls) == 4 and all(abs(c[1] - w) < 1e-9 for c, w in zip(calls[1:], want)))
+check(f"mezcla con B estirada ({ratio:.4f}): una sola carga trae la mezcla y la vuelta de tempo",
+      len(calls) == 1 and calls[0][4] == "rampa" and abs(calls[0][1] - ratio) < 1e-9)
 a_mix, n = round(plan.a_start_s * SR), round(plan.length_s * SR)
-segs = tempo_curve(plan, (a_mix + n) / SR)
-check("cada tramo empieza en el tiempo de B donde acaba el anterior (se carga desde 0,5 s antes, que se tira)",
-      all(abs(c[2] + min(dj_engine.RAMP_PREROLL_S, sg[2]) - sg[2]) < 1e-9 for c, sg in zip(calls[1:], segs)))
 with r.sess._lock:
-    b_body = r.sess._pair.b_body
-end_ramp = a_mix + n + round(dj_engine.RAMP_STEPS * dj_engine.RAMP_SEG_S * SR)
+    pair = r.sess._pair
+    b_body, chk, b_after, ramp_len = pair.b_body, dict(pair.check), pair.b_after, sum(len(x) for x, _ in pair.entry[1:])
+check("la rampa se pudo unir con el original", chk.get("ramp") is True)
+end_ramp = a_mix + n + ramp_len
 r.pull_to(end_ramp + 3 * SR)
 out = r.audio()
 gb = deck_gain(bd.LUFS["B"], max(float(r.fake.full("B").max()), -float(r.fake.full("B").min())))
 full_b = r.fake.full("B") * np.float32(gb)
+mix_b = plan.length_s * ratio
+out_t, b_t = b_times(ratio, mix_b + dj_engine.RAMP_LEAD_S - RampLoader.late_s, dj_engine.RAMP_S, mix_b + 40.0)
 idx = np.arange(a_mix + n, end_ramp + 2 * SR)
-tau = np.array([b_time(segs, i / SR) for i in idx])
-ideal = np.interp(tau * SR, np.arange(len(full_b)), full_b[:, 0])
-err = np.abs(out[idx, 0] - ideal)
-check(f"lo que suena tras la mezcla es B con la curva de tempo de la rampa, sin saltos de fase (error máximo {err.max():.4f})",
+tau = plan.b_start_s + np.interp((idx - a_mix) / SR, out_t, b_t)
+err = np.abs(out[idx, 0] - np.interp(tau * SR, np.arange(len(full_b)), full_b[:, 0]))
+check(f"lo que suena tras la mezcla es B con la curva de tempo, también al unirla con el original (error máximo {err.max():.4f})",
       err.max() < 0.03)
 check(f"sin clic en ninguna unión (salto máximo {max_jump(out[a_mix - SR:]):.4f})", max_jump(out[a_mix - SR:]) < bd.CLICK)
-body_out = end_ramp + round(dj_engine.JOIN_S * SR)
-check("después de la rampa, el cuerpo original de B tal cual", np.array_equal(out[body_out:body_out + SR],
-                                                                           full_b[b_body:b_body + SR]))
-st2 = next(s_ for s_ in r.states if s_["path"] == "B" and a_mix + n + 2 * SR + 1000 <= s_["_frames"] < a_mix + n + 4 * SR - 3000)
-exp = b_time(segs, st2["_frames"] / SR)
-check(f"la posición en el 2.º tramo sigue la curva de tempo ({st2['position_s']:.3f} s, esperada {exp:.3f} s)",
-      abs(st2["position_s"] - exp) < 0.03)
+check("después de la rampa, el cuerpo original de B tal cual", np.array_equal(out[end_ramp:end_ramp + SR], full_b[b_body:b_body + SR]))
+worst = 0.0
+for s_ in r.states:
+    if s_["path"] == "B" and a_mix + n + 1000 <= s_["_frames"] < end_ramp + SR:
+        worst = max(worst, abs(s_["position_s"] - (plan.b_start_s + float(np.interp((s_["_frames"] - a_mix) / SR, out_t, b_t)))))
+check(f"la barra de posición sigue la curva de tempo durante la rampa (desvío máximo {worst * 1000:.0f} ms)", worst < 0.05)
 r.sess.stop()
-r = Rig(SONGS, {"A": "B"}, tempo_ramp=True)
-st = r.start()
-with r.sess._lock:
-    b_body = r.sess._pair.b_body
-r.sess.seek(st["plan"].a_start_s + 1.0)
-st = r.tick()
-check("seek dentro de la mezcla: al cuerpo de B después de la rampa", st["path"] == "B" and abs(st["position_s"] - b_body / SR) < 1e-6)
-r.sess.stop()
+
 r = Rig(SONGS, {"A": "B"})
 st = r.start()
-check("sin tempo_ramp (lo normal) no se carga ningún tramo de más", len([c for c in r.fake.calls if c[0] == "B" and c[1] != 1.0]) == 1)
+r.sess.seek(st["plan"].a_start_s + 1.0)
+st = r.tick()
+check(f"seek dentro de la mezcla: a donde B queda al acabarla, sin saltarse también la rampa ({st['position_s']:.2f} s)",
+      st["path"] == "B" and abs(st["position_s"] - b_after / SR) < 1e-6 and b_after < b_body)
 r.sess.stop()
+
+
+# ---- cuando no se puede: el empalme directo de siempre -----------------------------------------------------------------------
+def fallback(label, songs, cls=RampLoader, **kw):
+    bd.FakeLoader = cls
+    rig = Rig(songs, {"A": "B", "B": None}, **kw)
+    st_ = rig.start()
+    with rig.sess._lock:
+        pair_ = rig.sess._pair
+        ok = not pair_.check.get("ramp") and len(pair_.entry) == 2 and pair_.b_after is None
+        stop = pair_.a_mix + round(st_["plan"].length_s * SR)
+    rig.pull_to(stop + 3 * SR)
+    jump = max_jump(rig.audio()[stop - 3 * SR:])
+    check(f"{label}: empalme directo de 20 ms, sin clic (salto {jump:.4f})", ok and jump < bd.CLICK)
+    rig.sess.stop()
+
+
+fallback("tempo_ramp=False", SONGS, tempo_ramp=False)
+fallback("un cargador que no sabe hacer rampas", SONGS, cls=plain_loader)
+fallback("B se acaba antes que la rampa", {"A": song(100, 220.0, 120.0), "B": song(26, 330.0, 124.0)})
+
+real_align = dj_engine._ramp_align
+dj_engine._ramp_align = lambda *a_: None
+fallback("no se encuentra dónde unirla", SONGS)
+dj_engine._ramp_align = real_align
+bd.FakeLoader = plain_loader
 
 # ---- con FFmpeg y rubberband: dónde caen los golpes de B tras la mezcla -----------------------------------------------------
 from services import pcm_loader  # noqa: E402
@@ -120,7 +146,8 @@ def onsets(x, thr):
         j = i * k
         seg = np.abs(x[j - k:j + k]).max(axis=1)
         out.append((j - k + int(np.argmax(seg >= thr))) / SR)
-    return np.array(out)
+    out = np.array(out)
+    return out[np.concatenate(([True], np.diff(out) > 0.015))] if len(out) else out     # el mismo golpe (12 ms) cuenta una vez
 
 
 if not ffmpeg or not pcm_loader.rubberband_available():
@@ -133,7 +160,12 @@ else:
             pth = os.path.join(tmp, f"{name}.wav")
             beat = 60.0 / bpm
             t_ = np.arange(150 * SR) / SR                      # golpes exactos a la muestra (el «volume» de lavfi va por bloques)
-            v = np.sin(2 * np.pi * freq * t_) * np.where(np.mod(t_, beat) < 0.05, 0.7, 0.1)
+            # golpes de percusión (ruido de 12 ms), no de tono puro: rubberband ondula el volumen de un tono puro incluso con el
+            # tempo fijo y el detector vería ataques dobles que no tienen que ver con la rampa
+            hit = np.random.default_rng(1).standard_normal(int(0.012 * SR)) * np.exp(-np.arange(int(0.012 * SR)) / (0.003 * SR))
+            v = 0.08 * np.sin(2 * np.pi * freq * t_)
+            for g_ in np.round(np.arange(0.0, 149.9, beat) * SR).astype(int):
+                v[g_:g_ + len(hit)] += 0.6 * hit / np.abs(hit).max()
             pcm = (np.stack([v, v], axis=1) * 32767).astype("<i2")
             with wave.open(pth, "wb") as wf:
                 wf.setnchannels(2)
@@ -159,32 +191,19 @@ else:
             sess.seek(plan.a_start_s - 1.0)                        # desde 1 s antes de la mezcla (un seek dentro saltaría a B)
             sess.tick()
             eng.play(fade=False)
-            out = eng.pull(int((1.0 + plan.length_s + 12.0) * SR))
+            out = eng.pull(int((1.0 + plan.length_s + 26.0) * SR))
             sess.stop()
             mix_end = 1.0 + plan.length_s
-            segs = tempo_curve(plan, mix_end) if ramp else [(mix_end, 3600.0, plan.b_start_s + plan.length_s * plan.tempo_ratio_b, 1.0)]
-            beat_b = 60.0 / 124.8
             found = onsets(out, 0.35 * float(np.abs(out[int((mix_end + 0.5) * SR):]).max()))
             found = found[found > mix_end + 0.1]
-            errs = []
-            for f_ in found:
-                tb = b_time(segs, f_)
-                if tb is None:
-                    continue
-                errs.append((tb - round(tb / beat_b) * beat_b) / (segs[0][3] if ramp else 1.0) * 1000.0)
-            errs = np.array(errs)
-            jumps = np.abs(np.diff(errs)) if len(errs) > 1 else np.zeros(1)
-            results[ramp] = (errs, jumps)
-            print(f"INFO cargador real, {'con' if ramp else 'sin'} rampa: {len(errs)} golpes de B tras la mezcla; desfase frente a su "
-                  f"sitio ideal de {errs.min():+.1f} a {errs.max():+.1f} ms; mayor cambio entre golpes seguidos {jumps.max():.1f} ms",
-                  flush=True)
-        errs, _ = results[True]
-        good, extra = errs[np.abs(errs) < 5.0], int(np.sum(np.abs(errs) >= 5.0))
-        check(f"con rubberband y rampa, los golpes de B caen en su sitio ({len(good)} golpes, desfase máximo {np.abs(good).max():.1f} ms)",
-              len(good) >= 20 and np.abs(good).max() < 2.0)
-        print(f"INFO con rampa hay {extra} ataques de más (a unos 30 ms de un golpe, justo tras un empalme de tramos): el fundido de "
-              "20 ms entre dos estirados distintos de la misma música puede restar (fases distintas) y la envolvente cae y vuelve a "
-              "subir. Es la razón de que la rampa esté apagada por defecto.", flush=True)
+            results[ramp] = np.diff(found) * 1000.0
+        beat_a, beat_b = 60000.0 / 120.0, 60000.0 / 124.8
+        direct, smooth = results[False], results[True]
+        print(f"INFO cargador real: entre golpe y golpe de B tras la mezcla, sin rampa {direct[:3].round(1)} ms; con rampa de "
+              f"{smooth[0]:.1f} a {smooth[-1]:.1f} ms (A va a {beat_a:.1f} y B a {beat_b:.1f})", flush=True)
+        check(f"con rubberband, el paso de un golpe al siguiente nunca cambia más de 2 ms (máximo {np.abs(np.diff(smooth)).max():.1f}) y no "
+              f"hay ataques de más ({len(smooth) + 1} golpes)", np.abs(np.diff(smooth)).max() < 2.0 and len(smooth) > 40)
+        check("empieza al tempo de A y acaba al de B", abs(smooth[0] - beat_a) < 2.0 and abs(smooth[-1] - beat_b) < 0.5)
     except subprocess.SubprocessError as e:
         print(f"AVISO no se pudieron generar los audios de prueba ({e}): se salta la medida real", flush=True)
     finally:

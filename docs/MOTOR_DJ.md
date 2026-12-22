@@ -205,7 +205,7 @@ dispositivo real la media siguió en 0,022 a 0,028 ms y la máxima en 0,1 ms.
 
 `_blend`, `_cut` y `_late_cut_locked` piden el tipo a `transition_types.choose_type(ficha A, ficha B, plan, BPM de A)` y lo
 renderizan con `render_typed_parts` (la mezcla larga y el corte limpio siguen saliendo de `render_transition` tal cual). La
-regla de seguridad de `choose_type` manda: con rejillas de confianza menor de 0,4 o un cambio de tempo de más del 5 % nunca
+regla de seguridad de `choose_type` manda: con rejillas de confianza menor de 0,4 o un cambio de tempo de más del 8 % nunca
 hay mezcla larga de graves (corte en el compás, o mezcla si ya era corta). Detalles de la integración:
 
 - La mezcla mide lo mismo en todos los tipos y B no se desplaza: el cuerpo de B, el empalme del tramo estirado y las
@@ -388,18 +388,46 @@ lado, sin silencio) y lo brusco que no sea ese cambio (el puntuador con el cambi
 mezcla, con su ganancia, que es lo que pide su documentación. Pruebas: `pruebas/prueba_motor_ganancia.py`. Que la vuelta
 de 8 s no se note es una hipótesis: no se ha oído.
 
-### Rampa de vuelta al tempo original (fase 6, `EngineSession(tempo_ramp=True)`, APAGADA por defecto)
+### Rampa de vuelta al tempo original (`EngineSession(tempo_ramp=True)`, activa por defecto)
 
-Hoy B, estirada hasta ±8 % en la mezcla, vuelve a su tempo de golpe tras ella (empalme de 20 ms). La rampa pone antes del
-cuerpo original 3 tramos de 2 s con el tempo cada vez más cerca de 1,0 (con 0,96: 0,97, 0,98 y 0,99), cada uno estirado con
-el cargador desde 0,5 s antes de donde acaba el anterior (ese medio segundo se tira: el principio de un estirado con rubberband
-no es fiel) y empalmado con el mismo fundido de 20 ms.
+B, estirada hasta ±8 % en la mezcla, vuelve a su tempo en `RAMP_S` = 16 s, de forma continua. Es una sola pasada de FFmpeg:
+`pcm_loader.load(..., ramp=(desde_s, dura_s))` manda a `rubberband` 64 cambios de tempo con `asendcmd` (escalones de un 0,13 %
+como mucho). Al acabar, `_ramp_align` busca por correlación (±0,15 s) la muestra donde la rampa coincide con el original y se
+une ahí con el fundido de 20 ms. Si no hay unión clara (correlación menor de 0,6), si B se acaba antes o si el cargador no sabe
+hacer rampas, se usa el empalme directo de siempre.
 
-Medido (`pruebas/prueba_motor_rampa.py`): con el cargador falso, lo que sale es B leída con la curva de tempo, sin saltos de
-fase. Con rubberband y una pista de golpes exactos: sin rampa, los golpes de B tras la mezcla caen a 0,0 a 0,3 ms de su sitio;
-con rampa, a -1,5 a +0,3 ms, pero aparecen 2 ataques de más, unos 30 ms tras un golpe, justo después de dos de los empalmes.
-El fundido de 20 ms entre dos estirados distintos de la misma música puede restar (las fases de un estirado y otro no
-coinciden) y la envolvente cae y vuelve a subir: un posible «flam» en cada empalme. Por eso queda apagada; para encenderla
-haría falta empalmar en puntos sin ataques (entre golpes, con la rejilla) o con un fundido más largo y comprobarlo de oído.
- En reguetón y géneros con el bajo siempre
-presente salen pocos drops (lo dice `structure.py`), así que en la carpeta de prueba esto casi no cambia nada.
+La versión anterior (3 tramos de 2 s, apagada) metía dobles golpes en los empalmes. Medido con esta
+(`pruebas/prueba_motor_rampa.py` y 12 canciones reales): correlación 1,000 en la unión en las 12, ningún ataque de más, y en una
+pista de golpes el intervalo pasa poco a poco de 500 a 481 ms. Cuesta entre 0,5 y 0,7 s de carga en el hilo de trabajo.
+
+### Relevo por bandas y entrada del ritmo (2026-12, activos por defecto)
+
+Lo que hace un DJ con el ecualizador, en `dj_dsp.eq_swap_gains`: B entra sin graves; los agudos se cruzan en el primer 40 % de la
+mezcla, los medios alrededor del cambio de graves (±25 %) y los graves se cambian de golpe (40 ms) en un comienzo de compás. Potencia
+constante en medios y agudos. Dos tipos nuevos en `transition_types`:
+
+| Tipo | Cuándo | Medios |
+|---|---|---|
+| `eq_swap` (relevo por bandas) | todo encaja y la mezcla dura más de 8 s | ±25 % alrededor del cambio |
+| `eq_quick` (relevo rápido) | tonos que chocan, o dudosos en una mezcla de más de 16 s | ±5 %: las melodías casi no coinciden |
+
+En el planificador (`mix_planner`, solo si la ficha trae `structure`, salvo el límite de cuerpos):
+
+- **El ritmo de B cae en el cambio de graves** (`_groove_start`). El bajo suele entrar bastante después que la intro por energía.
+- **El cambio de graves va al compás que deja más bajo sonando** (`_bass_swap`), no siempre a la mitad.
+- **Los dos cuerpos suenan juntos 4 compases como mucho** (`MAX_BODY_BARS`).
+- **Tras un corte por tempo, B entra donde arranca su ritmo** (`_strong_entry`), no por la intro floja.
+- **El tempo se estira hasta el 8 %** también en mezclas largas (antes, corte a partir del 5 %): con la rampa ya no hay salto al volver.
+
+En el motor: si A ya sonaba 12 dB por debajo de su cuerpo en la segunda mitad de la mezcla, la mezcla se adelanta
+(`_before_silence`), y la primera canción de la sesión, si no está medida, usa un volumen estimado (`deck_gain.estimate_lufs`).
+
+Medido antes y después con 37 canciones reales (sin oírlo):
+
+| | Antes | Ahora |
+|---|---|---|
+| Transiciones que son un corte (720 planes) | 48 % | 22 % |
+| Mezclas con más de 4 s sin bajo | 78 % | 48 % |
+| Cortes por tempo en los que B entra floja | 78 % | 12 % |
+
+Pruebas: `pruebas/prueba_relevo_dj.py`.

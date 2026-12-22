@@ -3,6 +3,23 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.28.0
+**Auto DJ rehecho: mezcla más y corta menos. Descargas: avisos claros cuando YouTube bloquea la conexión**
+- **Auto DJ**:
+  - Relevo por bandas, como en una mesa: primero se cruzan los agudos, luego los medios, y los graves cambian de golpe al empezar un compás.
+  - La canción nueva entra de forma que su bajo cae justo en el cambio de graves, para que no quede un hueco sin bajo.
+  - Mezcla canciones con hasta un 8 % de diferencia de tempo (antes 5 %) y vuelve al tempo original poco a poco.
+  - Si la canción que sale se queda callada antes de tiempo, la mezcla se adelanta.
+  - La primera canción de la sesión se iguala de volumen aunque todavía no esté medida.
+  - El perfil DJ elegido antes de encender el motor propio ahora sí se aplica.
+- **Descargas**:
+  - Cuando YouTube bloquea la conexión («inicia sesión para confirmar que no eres un robot»), el programa lo explica, pausa la cola y conserva las canciones pendientes en vez de insistir.
+  - Los avisos al terminar un lote ya no cuentan como descargadas las canciones que han fallado.
+- **Arreglos**:
+  - Al abrir el programa, algunas canciones «no se podían cargar» en el motor DJ si se pedían varias a la vez.
+  - Corregido «canciónes» por «canciones» en varios textos.
+- **Aún por mejorar**: las canciones sin rejilla de compases siguen dando las peores mezclas.
+
 ## 1.27.1
 **Solución de Actualización Automática y Corrección de Autocomprobación Selftest en GitHub Releases**
 - **Corrección de Publicación Automática de Versiones**:

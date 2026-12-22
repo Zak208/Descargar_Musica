@@ -494,7 +494,7 @@ class DjMixin:
 
         # 3. Transición armónica inteligente
         from services.mix_types import KIND_BLEND, TransitionPlan
-        from services.transition_types import choose_type
+        from services.transition_types import LABELS, choose_type
         pos_s = self.player.position() / 1000.0 if hasattr(self.player, "position") else 0.0
         plan_instant = TransitionPlan(
             a_start_s=round(pos_s, 3),
@@ -505,7 +505,7 @@ class DjMixin:
         )
         t_type, reason = choose_type(analysis_a, analysis_b, plan_instant, bpm_a=bpm_a, profile=self._dj_profile)
         cue_msg = f" desde {int(b_cue_s)}s" if b_cue_s > 0 else ""
-        self.notify(f"Mezcla DJ: {t_type.upper()}{cue_msg} ({reason})")
+        self.notify(f"Mezcla DJ: {LABELS.get(t_type, t_type)}{cue_msg} ({reason})")
 
         # 4. Animar físicamente la mesa DJ en pantalla
         if hasattr(self, "page_dj") and self.page_dj:

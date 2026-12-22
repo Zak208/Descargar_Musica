@@ -111,9 +111,9 @@ info_a = {"bpm": 128.0, "beatgrid": grid, "tone": "8A", "energy": 0.85, "outro_s
 info_b = {"bpm": 128.0, "beatgrid": grid, "tone": "8A", "energy": 0.80, "intro_s": 15.0}
 long_plan = TransitionPlan(0.0, 0.0, 24.0, bass_swap_s=12.0)
 
-# 1. High energy + Club profile + compatible keys -> smart_filter_eq
+# 1. High energy + Club profile + compatible keys -> eq_swap (relevo por bandas; antes, smart_filter_eq)
 t1, w1 = tt.choose_type(info_a, info_b, long_plan, profile="club")
-check("choose_type: alta energía y perfil club selecciona smart_filter_eq", t1 == tt.TYPE_SMART_FILTER_EQ and "Mid-Carve" in w1)
+check("choose_type: alta energía y perfil club selecciona el relevo por bandas", t1 == tt.TYPE_EQ_SWAP and "bandas" in w1)
 
 # 2. Large energy drop -> reverb_wash
 info_drop_b = dict(info_b, energy=0.3)

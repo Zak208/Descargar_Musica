@@ -547,7 +547,7 @@ class ListsMixin:
         name = ("Canciones que te gustan" if kind == "favorites"
                 else PlaylistService.get_playlists().get(list_id, {}).get("name", "la lista"))
         if added:
-            self.notify(f"{added} canción{'es' if added != 1 else ''} añadida{'s' if added != 1 else ''} a «{name}»")
+            self.notify(f"{added} {'canciones' if added != 1 else 'canción'} añadida{'s' if added != 1 else ''} a «{name}»")
         else:
             self.notify(f"Ya estaban en «{name}»")
         self.refresh_playlists_sidebar()

@@ -64,12 +64,12 @@ def _numpy():
     """numpy, cargado la primera vez que se pide (tarda un poco y no hace falta si nadie usa el modo DJ), o None."""
     global _numpy_module, _numpy_checked
     if not _numpy_checked:
-        _numpy_checked = True
         try:
             import numpy
             _numpy_module = numpy
         except ImportError:                # depende de cómo esté instalado
             _numpy_module = None
+        _numpy_checked = True              # al final: si no, otro hilo que llegue a la vez creería que no hay numpy
     return _numpy_module
 
 
@@ -78,13 +78,13 @@ def _sounddevice():
     (no encuentra la biblioteca PortAudio); en los dos casos el motor sigue sirviendo sin dispositivo (`pull`)."""
     global _sd_module, _sd_checked
     if not _sd_checked:
-        _sd_checked = True
         try:
             import sounddevice
             _sd_module = sounddevice
         except (ImportError, OSError) as e:
             log.info("sounddevice no disponible: %s", e)
             _sd_module = None
+        _sd_checked = True
     return _sd_module
 
 
