@@ -5,8 +5,11 @@ def friendly_error(raw) -> str:
     """Devuelve una explicación sencilla del problema, sin jerga técnica."""
     text = str(raw or "").lower()
 
-    if "not a bot" in text:         # no es la canción: YouTube está frenando esta conexión
-        return "YouTube ha limitado tu conexión por ahora. Espera un rato antes de reintentar."
+    from services import youtube_gate
+    from services.network_service import is_youtube_block
+    if is_youtube_block(text):      # no es la canción: YouTube está frenando esta conexión
+        when = f" No hace falta insistir: se podrá probar a las {youtube_gate.resume_time()}." if youtube_gate.blocked() else ""
+        return "YouTube ha limitado tu conexión por ahora." + (when or " Espera un rato antes de reintentar.")
     if any(k in text for k in ("getaddrinfo", "urlopen", "connection", "timed out", "timeout",
                                "network", "name or service", "temporary failure", "unreachable",
                                "max retries", "ssl")):
@@ -31,8 +34,6 @@ def friendly_error(raw) -> str:
         return "No se puede guardar en esa carpeta. Elige otra en Ajustes."
     if any(k in text for k in ("no space", "disk full", "espacio")):
         return "No hay espacio suficiente en el disco."
-    if "http error 429" in text or "too many requests" in text:
-        return "Demasiadas peticiones seguidas. Espera un momento e inténtalo otra vez."
     if "http error 403" in text:
         return "El servidor ha rechazado la descarga. Espera un rato e inténtalo de nuevo."
     return "Algo no ha ido bien. Inténtalo de nuevo en unos segundos."

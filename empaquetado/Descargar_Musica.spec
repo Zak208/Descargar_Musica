@@ -23,7 +23,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=['winrt.windows.media', 'winrt.windows.media.playback', 'winrt.windows.storage.streams',
                    'winrt.windows.foundation', 'winrt.windows.foundation.collections', 'winrt.windows.storage',
-                   'PySide6.QtNetwork'],
+                   'PySide6.QtNetwork', 'yt_dlp_ejs.yt.solver'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

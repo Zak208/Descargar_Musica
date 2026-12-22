@@ -19,6 +19,8 @@ def _categories() -> dict:
                         "Se descarga otra vez si quieres volver a generar letras."),
         "ffmpeg": ("Componente de audio (FFmpeg)", FFMPEG_DIR, True,
                    "Si lo borras, la app lo descarga de nuevo cuando lo necesite."),
+        "deno": ("Componente de las descargas (Deno)", APP_DATA_DIR / "deno", True,
+                 "Ayuda a leer YouTube. Si lo borras, se volverá a descargar."),
         "letras": ("Tus letras", APP_DATA_DIR / "letras", False, "Las que escribiste o generaste. No se borran desde aquí."),
         "portadas": ("Imágenes de tus listas y artistas", COVERS_DIR, False, "Forman parte de tus listas."),
     }

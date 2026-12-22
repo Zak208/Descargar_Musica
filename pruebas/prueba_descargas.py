@@ -18,7 +18,8 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
 app = QApplication([])
-from services import storage_service, update_service, youtube_service, ytdlp_loader
+from services import storage_service, update_service, youtube_gate, youtube_service, ytdlp_loader
+youtube_gate.GAP_S = youtube_gate.SLOW_GAP_S = 0.0        # aquí no se habla con YouTube (el ritmo se prueba en prueba_ritmo_youtube)
 from services.ffmpeg_service import FFmpegService
 from services.youtube_service import DownloadWorker, rank_candidates, verify_download
 
@@ -152,6 +153,19 @@ FakeYDL.downloaded = []
 res, out = run_worker(dict(item, id="t6", title="Tema 6"))
 check("bloqueo de YouTube: no se insiste con otra versión", not res["success"] and len(FakeYDL.downloaded) == 1)
 
+check("bloqueo de YouTube: queda apuntado", youtube_gate.blocked())
+FakeYDL.downloaded = []
+res, out = run_worker(dict(item, id="t6b", title="Tema 6b"))
+check("con la conexión frenada ya no se llama a YouTube", not res["success"] and not FakeYDL.downloaded)
+youtube_gate.allow_trial()
+
+RATE = ("ERROR: [youtube] x: Video unavailable. This content isn't available, try again later. The current session has been "
+        "rate-limited by YouTube for up to an hour.")
+FakeYDL.plan = [("error", RATE), ("ok", good_src)]
+res, out = run_worker(dict(item, id="t6c", title="Tema 6c"))
+check("límite por hora: tampoco se insiste con otra versión", not res["success"] and len(FakeYDL.downloaded) == 1)
+youtube_gate.allow_trial()
+
 DownloadWorker._candidates = orig_cands
 real_extract = FakeYDL.extract_info
 
@@ -167,10 +181,12 @@ res, out = run_worker(dict(item, id="t7", title="Tema 7"))
 check("bloqueo de YouTube al buscar: una sola petición y se avisa", not res["success"] and "not a bot" in res["error"]
       and len(FakeYDL.downloaded) == 1)
 FakeYDL.extract_info = real_extract
+youtube_gate.allow_trial()
 
 # ---- mensajes
 from ui.friendly import friendly_error
 check("mensaje: el bloqueo no culpa a la canción", "limitado tu conexión" in friendly_error(BOT))
+check("mensaje: el límite por hora no dice que la canción no existe", "limitado tu conexión" in friendly_error(RATE))
 check("mensaje: la restricción de edad se distingue", "restricción de edad" in friendly_error("Sign in to confirm your age"))
 check("mensaje: formato no disponible", "no ofrece ahora el audio" in friendly_error("Requested format is not available."))
 check("mensaje: rechazo 403", "ha rechazado" in friendly_error("unable to download video data: HTTP Error 403: Forbidden"))
@@ -185,6 +201,7 @@ check("carpetas: artista y álbum (sin álbum → «Sin álbum»)", w_alb.target
 ytdlp_loader.get = real_get
 
 # ---- cola con pausa y espacio en disco
+youtube_gate.note_ok()
 from ui import downloads_mixin
 from ui.main_window import MainWindow
 
@@ -254,6 +271,23 @@ check("bloqueo: no cuentan como fallidas", w.batch_failed_count == 0 and not any
       e["info"]["id"].startswith("b") for _k, e in w.downloads.failed()))
 w.downloads_panel.refresh_queue()
 check("bloqueo: el panel dice por qué está en pausa", "por YouTube" in w.downloads_panel.queue_lbl.text())
+from services import pending_downloads
+check("bloqueo: la cola queda guardada aunque se cierre la aplicación", pending_downloads.count() == 6)
+answers = []
+w.quick_download(dict(item, id="suelta", title="Suelta", url="ytsearch1:suelta"), on_done=answers.append)
+check("bloqueo: una canción suelta pasa a la cola sin llamar a YouTube", len(FakeWorker.started) == n_started
+      and w.batch_queue[-1]["id"] == "suelta" and answers == [{"success": False, "queued": True}])
+w._youtube_tick()
+check("bloqueo: antes de tiempo no se reanuda", w.batch_blocked and len(FakeWorker.started) == n_started)
+youtube_gate._state["until"] = time.time() - 1
+w._youtube_tick()
+check("bloqueo: pasada la espera se prueba sola, con una canción", not w.batch_blocked and len(FakeWorker.started) == n_started + 1)
+w._batch_workers[0].finished_signal.emit({"success": False, "error": BOT})
+check("bloqueo: si sigue frenada, espera más", w.batch_blocked and 3000 < youtube_gate.remaining() <= 3600)
+w.batch_queue = [i for i in w.batch_queue if i["id"] != "suelta"]
+w.batch_total = 6
+pending_downloads.remove({"id": "suelta"})
+n_started = len(FakeWorker.started)
 w.resume_batch()
 check("bloqueo: «Reanudar» sigue con la cola", len(FakeWorker.started) > n_started and not w.batch_blocked)
 fail_first = True
@@ -262,11 +296,22 @@ while w._batch_workers:
     wk.finished_signal.emit({"success": False, "error": "ERROR: Video unavailable"} if fail_first else {"success": True, "mp3_path": "x"})
     fail_first = False
 pump(0.2)
+check("al bajar una se olvida el bloqueo y no quedan pendientes suyas", not youtube_gate.on_trial() and pending_downloads.count() <= 1)
+pending_downloads.clear()
 check("resumen: no se anuncian como descargadas las que fallaron", "5 de 6" in w.batch_banner_label.text()
       and "Descarga completada" not in said)
 w.start_batch_download([dict(item, id="solo", title="Solo", url="ytsearch1:solo")])
 w._batch_workers[0].finished_signal.emit({"success": True, "mp3_path": "x"})
 check("resumen: si todo va bien, sí se celebra", "¡Listo! 1 canción descargada" in w.batch_banner_label.text() and "Descarga completada" in said)
+started = len(FakeWorker.started)
+w.quick_download(dict(item, id="suelta2", title="Suelta 2", url="ytsearch1:s2"))
+loose = next(e["worker"] for e in w.downloads.entries.values() if e["info"]["id"] == "suelta2")
+loose.finished_signal.emit({"success": False, "error": BOT})
+check("suelta frenada: pasa a la cola y no queda como fallida", [i["id"] for i in w.batch_queue] == ["suelta2"]
+      and not any(e["info"]["id"] == "suelta2" for e in w.downloads.entries.values()))
+w.cancel_batch_queue()
+check("cancelar la cola también borra lo guardado", pending_downloads.count() == 0 and not w.batch_blocked)
+youtube_gate._state.update(until=0.0, strikes=0)
 w.notify = real_notify
 
 # poco espacio → pregunta antes de empezar

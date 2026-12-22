@@ -1,6 +1,6 @@
 # Descargador de Música
 
-**Versión actual: 1.30.0** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
+**Versión actual: 1.30.1** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
 
 Aplicación de escritorio para **Windows** que combina un reproductor con aspecto de Spotify y un descargador de música:
 buscas una canción, un artista o un álbum, escuchas un adelanto y la descargas a tu equipo en MP3, M4A, FLAC o WAV,
@@ -133,6 +133,8 @@ Código bajo licencia [MIT](LICENSE). Los componentes de terceros que usa están
 - **FFmpeg** (convierte el audio y aplica el ecualizador). No hace falta instalarlo a mano: si no lo encuentra,
   la aplicación lo descarga sola la primera vez. Si prefieres tenerlo ya, copia `ffmpeg.exe` en una carpeta `bin/` en la carpeta principal
   del proyecto (`ffprobe.exe` no hace falta).
+- **Deno** (intérprete de JavaScript que recomienda yt-dlp para leer YouTube). La aplicación lo descarga sola en segundo
+  plano, unos 44 MB, y comprueba su huella SHA-256. Si falta, las descargas siguen funcionando.
 
 ## Instalación y ejecución
 
@@ -275,6 +277,8 @@ Dentro de `src/`:
 services/                  lógica sin interfaz
     catalog_service.py       búsqueda en iTunes (artistas, álbumes, canciones)
     youtube_service.py       búsqueda, adelanto y descarga con yt-dlp (versiones, comprobación y reintentos)
+    youtube_gate.py          ritmo entre descargas y pausa cuando YouTube frena la conexión
+    deno_service.py          descarga y comprueba Deno (lo usa yt-dlp)
     ytdlp_loader.py          carga de yt-dlp bajo demanda y su actualización
     update_service.py        avisos de versión nueva y actualización del motor de descargas
     spotify_service.py       lectura de enlaces de Spotify
@@ -338,12 +342,12 @@ desde el código (la variable `DESCARGADOR_DATA_DIR` lo cambia; las pruebas la u
 | `copias/` | copias de seguridad automáticas |
 | `covers/`, `img_cache/`, `eq_cache/` | imágenes y copias temporales |
 | `yt_dlp/` | motor de descargas actualizado (si lo actualizas) |
-| `ffmpeg/`, `whisper/` | FFmpeg y reconocedor de voz descargados (solo si hacen falta) |
+| `ffmpeg/`, `deno/`, `whisper/` | FFmpeg, Deno y reconocedor de voz descargados (solo si hacen falta) |
 | `app_descargas.log` | registro de avisos y errores |
 
 La aplicación **no usa cuentas, claves ni telemetría**. Lo único que sale de tu equipo son las búsquedas y peticiones a
 los servicios públicos que usa (iTunes, Deezer, LRCLIB, lyrics.ovh, YouTube mediante yt-dlp, la página pública de
-Spotify si pegas un enlace suyo, y GitHub para avisar de versiones nuevas y descargar FFmpeg o yt-dlp; y, solo si
+Spotify si pegas un enlace suyo, y GitHub para avisar de versiones nuevas y descargar FFmpeg, Deno o yt-dlp; y, solo si
 aceptas generar letras, el reconocedor de voz desde GitHub y Hugging Face, con comprobación de huella SHA-256).
 Las estadísticas («lo más escuchado») se calculan y quedan en tu equipo. `app_data/` y los registros están excluidos
 del repositorio (`.gitignore`) para que tus listas e historial nunca se suban.

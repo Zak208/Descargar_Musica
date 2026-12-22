@@ -3,6 +3,16 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.30.1
+**Descargas que cuidan la conexión con YouTube**
+- **Descargas**:
+  - Deja un hueco entre canciones (6 segundos, o 15 si ya van muchas en la última hora) para no provocar bloqueos.
+  - Si YouTube frena la conexión, las canciones quedan en la cola y se retoman solas a la hora que se indica, aunque cierres la aplicación.
+  - Mientras dura la pausa no se vuelve a llamar a YouTube en cada clic, que podía alargar el bloqueo. «Probar ya» sirve si cambias de red.
+  - El límite por hora ya no se confunde con «canción no disponible».
+  - Añade Deno, el componente que yt-dlp recomienda para leer YouTube. Se descarga solo una vez (unos 44 MB) y se comprueba su huella.
+  - El motor de descargas incluido pasa a yt-dlp 2026.12.12.
+
 ## 1.30.0
 **El Auto DJ mezcla con el ritmo bien medido**
 - **Auto DJ**:

@@ -79,7 +79,7 @@ from ui.panel_grip import PanelGrip, GRIP_WIDTH, PANEL_DEFAULT, clamp_width
 from ui.sidebar import build_sidebar, SidebarMixin
 from ui.home_page import build_home_page
 from ui.player_bar import build_player_bar
-from services import backup_service
+from services import backup_service, deno_service
 from services import http as web
 from ui.metadata_dialog import MetadataDialog
 from ui.queue_dialog import QueueDialog
@@ -857,9 +857,20 @@ class MainWindow(QMainWindow, PlaybackMixin, ListsMixin, HomeMixin, SearchMixin,
         else:
             self.on_ffmpeg_finished(True)
 
+    def prepare_deno(self):
+        """Componente opcional de las descargas: se baja solo, sin avisos, y nunca con datos móviles ni batería baja."""
+        worker = getattr(self, "_deno_worker", None)
+        if not deno_service.needed() or self.is_offline() or perf.saving_reason(self.network) or (worker and worker.isRunning()):
+            return
+        self._deno_worker = worker = deno_service.DenoWorker(self)
+        _ACTIVE_THREADS.add(worker)
+        worker.finished.connect(lambda: _ACTIVE_THREADS.discard(worker))
+        worker.start()
+
     def on_ffmpeg_finished(self, success):
         self._ffmpeg_missing = not success
         if success:
+            QTimer.singleShot(15000, self.prepare_deno)
             self.status_label.setText("Escribe el nombre de una canción o artista para empezar.")
         else:
             self.status_label.setText("Falta un componente de audio. Se volverá a intentar cuando haya internet.")

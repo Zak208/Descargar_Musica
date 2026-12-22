@@ -1,8 +1,10 @@
 """Descargas: listas y álbumes en paralelo, descargas sueltas, información de la barra superior y 'álbum como lista'."""
 import logging
 
+from PySide6.QtCore import QTimer
+
 from config import get_download_dir, get_audio_quality, get_parallel_downloads
-from services import pending_downloads, quality as quality_service, storage_service
+from services import pending_downloads, quality as quality_service, storage_service, youtube_gate
 from services.network_service import is_network_error, is_youtube_block
 from services.playlist_service import PlaylistService
 from services.youtube_service import DownloadWorker
@@ -26,6 +28,9 @@ class DownloadsMixin:
         self._batch_workers = []
         self.max_parallel_workers = get_parallel_downloads()
         self._cover_jobs = []
+        self._youtube_timer = QTimer(self)      # solo en marcha mientras se espera a YouTube
+        self._youtube_timer.setSingleShot(True)
+        self._youtube_timer.timeout.connect(self._youtube_tick)
 
     # ----------------------------------------------------- barra superior
     def show_downloads_panel(self):
@@ -136,15 +141,18 @@ class DownloadsMixin:
             self.batch_total = len(new)
             self.batch_completed_count = 0
             self.batch_failed_count = 0
-        self.batch_paused = self.batch_blocked = False
         self.batch_banner.setVisible(True)
+        if youtube_gate.blocked():
+            self._hold_for_youtube()
+            return
+        self.batch_paused = self.batch_blocked = False
         self.batch_banner_label.setText(f"Descargando {self.batch_total} canciones...")
         self.notify(f"Descargando {len(new)} canciones. Puedes verlas en «Descargas».")
         self._fill_batch_workers()
 
     def _fill_batch_workers(self):
         """Pone en marcha tantas descargas como permita el límite del equipo (y la pausa)."""
-        self.max_parallel_workers = get_parallel_downloads()
+        self.max_parallel_workers = 1 if youtube_gate.on_trial() else get_parallel_downloads()
         while self.batch_queue and not self.batch_paused and len(self._batch_workers) < self.max_parallel_workers:
             item = self.batch_queue.pop(0)
             worker = DownloadWorker(item, str(get_download_dir()), get_audio_quality())
@@ -175,16 +183,59 @@ class DownloadsMixin:
             self.batch_banner_label.setText("No queda nada por descargar")
 
     def _pause_blocked(self, worker):
-        """YouTube frena la conexión: la canción vuelve a la cola y todo queda en pausa hasta que el usuario reanude."""
+        """YouTube frena la conexión: la canción vuelve a la cola y todo queda en pausa hasta que se pueda probar otra vez."""
+        youtube_gate.note_block()
         self.batch_queue.insert(0, worker.item_info)
         self.downloads.entries.pop(id(worker), None)        # sigue en la cola: no es una descarga fallida
-        self.batch_paused = True
-        if not self.batch_blocked:              # con varias a la vez, se avisa una sola vez
-            self.batch_blocked = True
-            self.notify("YouTube ha limitado tu conexión. La cola queda en pausa: espera un rato y pulsa «Reanudar» en «Descargas».")
+        if self.batch_paused and not self.batch_blocked:    # la pausó el usuario: se respeta, no se reanuda sola
+            self.queue_download(self.batch_queue)
+            self._refresh_queue_controls()
+            return
+        self._hold_for_youtube(announce=not self.batch_blocked)     # con varias a la vez, se avisa una sola vez
+
+    def _hold_for_youtube(self, announce: bool = True):
+        """Deja la cola guardada (aunque se cierre la aplicación) y se retomará sola cuando pase la espera."""
+        self.batch_paused = self.batch_blocked = True
+        self.queue_download(self.batch_queue)
+        when = youtube_gate.resume_time()
+        if announce:
+            self.notify(f"YouTube ha limitado tu conexión. No tienes que hacer nada: se volverá a probar sola a las {when}.")
         self.batch_banner_label.setText(
-            f"En pausa: YouTube ha limitado tu conexión · {self.batch_completed_count} de {self.batch_total}")
+            f"En pausa: YouTube ha limitado tu conexión · se vuelve a probar a las {when}")
+        self._youtube_timer.start(self._youtube_wait_ms())
         self._refresh_queue_controls()
+
+    @staticmethod
+    def _youtube_wait_ms() -> int:
+        """Se mira cada minuto como mucho: así acierta también si el equipo estuvo suspendido."""
+        return int(min(60.0, youtube_gate.remaining()) * 1000) + 200
+
+    def _youtube_tick(self):
+        if not self.batch_blocked:              # se reanudó o se canceló a mano
+            return
+        if youtube_gate.blocked() or self.is_offline():
+            self._youtube_timer.start(max(5000, self._youtube_wait_ms()))
+            return
+        self.batch_paused = self.batch_blocked = False
+        self._fill_batch_workers()
+
+    def hold_blocked_song(self, info: dict):
+        """Una canción suelta que YouTube no ha dejado bajar pasa a la cola, en vez de quedar como fallida."""
+        youtube_gate.note_block()
+        self._queue_held(info)
+
+    def _queue_held(self, info: dict):
+        if not (self.batch_queue or self._batch_workers):
+            self.batch_total = self.batch_completed_count = self.batch_failed_count = 0
+        if self._song_key(info) not in {self._song_key(i) for i in self.batch_queue}:
+            self.batch_queue.append(info)
+            self.batch_total += 1
+        self.batch_banner.setVisible(True)
+        self._hold_for_youtube()
+
+    @staticmethod
+    def _song_key(info: dict) -> str:
+        return str(info.get("id") or info.get("url") or info.get("title"))
 
     def on_parallel_worker_finished(self, result: dict, worker):
         _ACTIVE_THREADS.discard(worker)
@@ -193,6 +244,8 @@ class DownloadsMixin:
         if not result.get("success") and is_youtube_block(result.get("error")):
             self._pause_blocked(worker)
             return
+        if result.get("success"):
+            youtube_gate.note_ok()
         self._settle_pending(result, worker.item_info)
         self.batch_completed_count += 1
         if not result.get("success"):
@@ -210,12 +263,16 @@ class DownloadsMixin:
         self._refresh_queue_controls()
 
     def resume_batch(self):
+        youtube_gate.allow_trial()              # si YouTube tenía la conexión frenada, se prueba con una sola canción
         self.batch_paused = self.batch_blocked = False
         self.notify("Descargas reanudadas")
         self._fill_batch_workers()
 
     def cancel_batch_queue(self):
         n = len(self.batch_queue)
+        for item in self.batch_queue:           # si estaban guardadas para después, tampoco volverán al abrir
+            pending_downloads.remove(item)
+        self._reload_pending_keys()
         self.batch_queue = []
         self.batch_total -= n
         self.batch_paused = self.batch_blocked = False
@@ -225,6 +282,7 @@ class DownloadsMixin:
     def _refresh_queue_controls(self):
         if hasattr(self, "downloads_panel"):
             self.downloads_panel.refresh_queue()
+            self.downloads_panel.refresh_pending()
         self.on_downloads_changed()
 
     # ------------------------------------------------ canciones sueltas
@@ -238,7 +296,12 @@ class DownloadsMixin:
 
     def quick_download(self, info: dict, on_done=None, start_pos=None):
         """Descarga una canción directamente (sin pasar por la lista de resultados). Sin conexión queda pendiente."""
-        if str(info.get("id") or info.get("url") or info.get("title")) in self._batch_keys():
+        if youtube_gate.blocked() and not self.is_offline():        # no se llama a YouTube: queda en la cola
+            self._queue_held(info)
+            if on_done is not None:
+                on_done({"success": False, "queued": True})
+            return
+        if self._song_key(info) in self._batch_keys():
             self.notify(f"«{info.get('title', 'canción')}» ya se está descargando.")
             if on_done is not None:
                 on_done({"success": False, "cancelled": True})
@@ -267,6 +330,12 @@ class DownloadsMixin:
 
     def _quick_download_done(self, result: dict, worker, info: dict, callback=None):
         _ACTIVE_THREADS.discard(worker)
+        if not result.get("success") and is_youtube_block(result.get("error")):
+            self.downloads.entries.pop(id(worker), None)
+            self.hold_blocked_song(info)
+            if callback is not None:
+                callback({"success": False, "queued": True})
+            return
         self._settle_pending(result, info)
         if result.get("success"):
             self.notify(f"«{info.get('title', 'Canción')}» descargada")

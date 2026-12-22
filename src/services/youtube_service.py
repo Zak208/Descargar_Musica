@@ -11,7 +11,8 @@ from services.metadata_service import MetadataService
 from services.timefmt import format_duration
 from services.title_clean import has_junk
 from config import HISTORY_FILE, read_json, get_download_dir, get_audio_quality, get_organize_mode
-from services import quality as quality_service
+from services import deno_service, quality as quality_service, youtube_gate
+from services.network_service import is_network_error, is_youtube_block
 
 logger = logging.getLogger(__name__)
 history_lock = threading.Lock()
@@ -55,7 +56,9 @@ def yt_access_options(alternate: bool = False) -> dict:
     auto = settings.get("yt_client", "android_web") == "auto"
     if alternate:
         auto = not auto
-    opts = {} if auto else {"extractor_args": {"youtube": {"player_client": ["android", "web"]}}}
+    opts = deno_service.ytdlp_options()
+    if not auto:
+        opts["extractor_args"] = {"youtube": {"player_client": ["android", "web"]}}
     browser = settings.get("cookies_browser", "")
     if browser in BROWSERS:
         opts["cookiesfrombrowser"] = (browser,)
@@ -345,6 +348,7 @@ class PreviewAudioWorker(QThread):
                     self.ready.emit(str(cached_yt.resolve()))
                     return
 
+            youtube_gate.count_request()
             ydl_opts = {
                 'format': 'ba/b/18/best',
                 'quiet': True,
@@ -402,6 +406,8 @@ class PreviewAudioWorker(QThread):
                 else:
                     self.error.emit("No se pudo obtener el audio directo de esta pista.")
         except Exception as e:
+            if is_youtube_block(e):
+                youtube_gate.note_block()
             if not self.is_cancelled:
                 self.error.emit(f"Error al cargar vista previa: {str(e)}")
 
@@ -489,7 +495,6 @@ class DownloadWorker(QThread):
             ranked = rank_candidates((info or {}).get("entries") or [], expected)
             return ranked[:self.MAX_ATTEMPTS] or [url]
         except Exception as e:
-            from services.network_service import is_youtube_block
             if is_youtube_block(e):
                 raise
             logger.info(f"No se pudieron comparar versiones, se usa la primera: {e}")
@@ -500,7 +505,6 @@ class DownloadWorker(QThread):
         text = str(error).lower()
         if "cancelada" in text:
             return False
-        from services.network_service import is_network_error, is_youtube_block
         # sin internet no sirve probar con otra versión, y si YouTube frena la conexión insistir lo empeora
         return not is_network_error(text) and not is_youtube_block(text)
 
@@ -514,6 +518,8 @@ class DownloadWorker(QThread):
         try:
             self._run()
         except Exception as e:
+            if is_youtube_block(e):
+                youtube_gate.note_block()
             logger.error(f"Error preparando la descarga de {self.item_info.get('url')}: {e}")
             self.finished_signal.emit({
                 'success': False,
@@ -560,6 +566,7 @@ class DownloadWorker(QThread):
         if ffmpeg_path:
             ydl_opts['ffmpeg_location'] = os.path.dirname(ffmpeg_path) if ffmpeg_path.endswith('.exe') else ffmpeg_path
 
+        youtube_gate.check()                # con la conexión frenada ni siquiera se busca
         candidates = self._candidates(url, expected)
         last_error = "No se pudo descargar."
         fallback = None                     # (ruta, motivo) de la versión «menos mala» si ninguna cumple
@@ -569,6 +576,9 @@ class DownloadWorker(QThread):
             for attempt, candidate in enumerate(candidates[:self.MAX_ATTEMPTS], 1):
                 if self.is_cancelled:
                     raise RuntimeError("Descarga cancelada por el usuario")
+                youtube_gate.wait_turn(lambda: self.is_cancelled)
+                if self.is_cancelled:
+                    raise RuntimeError("Descarga cancelada por el usuario")
                 try:
                     opts = ydl_opts if attempt == 1 else {**ydl_opts, **_without_client(yt_access_options(alternate=attempt % 2 == 0))}
                     with _yt().YoutubeDL(opts) as ydl:
@@ -576,6 +586,7 @@ class DownloadWorker(QThread):
                         if info and 'entries' in info and info['entries']:
                             info = info['entries'][0]
                         downloaded_file = ydl.prepare_filename(info)
+                    youtube_gate.note_ok()
                     produced = os.path.splitext(downloaded_file)[0] + f".{final_ext}"
                 except Exception as e:
                     last_error = str(e)
@@ -635,6 +646,8 @@ class DownloadWorker(QThread):
             })
 
         except Exception as e:
+            if is_youtube_block(e):
+                youtube_gate.note_block()
             logger.error(f"Error descargando {url}: {e}")
             if fallback and os.path.isfile(fallback[0]):
                 try:

@@ -113,6 +113,11 @@ def selftest() -> int:
     except Exception as e:
         check(f"índice SQLite / web / yt-dlp: {e}", False)
     try:
+        from yt_dlp_ejs.yt import solver
+        check("guiones de yt-dlp para YouTube", len(solver.core()) > 1000 and len(solver.lib()) > 1000)
+    except Exception as e:
+        check(f"guiones de yt-dlp para YouTube: {e}", False)
+    try:
         from services.smtc_service import MediaControls
         controls = MediaControls()
         check("control multimedia de Windows" + ("" if controls.available else " (no disponible; es opcional)"), True)
@@ -128,7 +133,7 @@ def selftest() -> int:
                      "services.camelot", "services.mix_types", "services.mix_points", "services.mix_planner", "services.mix_study", "services.song_map",
                      "services.beatgrid", "ui.dj_deckwave",
                      "services.dj_dsp", "services.pcm_loader", "services.deck_gain", "services.audio_engine", "services.dj_engine",
-                     "services.dj_cuts", "services.overlap",
+                     "services.dj_cuts", "services.youtube_gate", "services.deno_service", "services.overlap",
                      "ui.engine_player", "ui.dj_engine_mixin"):
             importlib.import_module(name)
         check("módulos de las animaciones y de la pantalla completa", True)

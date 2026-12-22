@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QWidget, QFrame
 )
 
-from services import pending_downloads
+from services import pending_downloads, youtube_gate
 from ui.animations import flash
 from ui.downloadfx import SmoothProgress, StepDots, step_for
 from ui.friendly import friendly_error
@@ -279,8 +279,8 @@ class DownloadsPanel(InlineDialog):
         self.queue_box.setVisible(show)
         if show:
             self.queue_lbl.setText((f"{n} {'canciones' if n != 1 else 'canción'} en cola" if n else "Terminando las últimas")
-                                   + (" · en pausa por YouTube" if w.batch_blocked else " · en pausa" if w.batch_paused else ""))
-            self.queue_toggle.setText("Reanudar" if w.batch_paused else "Pausar")
+                                   + (f" · en pausa por YouTube, se prueba sola a las {youtube_gate.resume_time()}" if w.batch_blocked else " · en pausa" if w.batch_paused else ""))
+            self.queue_toggle.setText("Probar ya" if w.batch_blocked else "Reanudar" if w.batch_paused else "Pausar")
 
     def _queue_toggle(self):
         if self.window_ref.batch_paused:
@@ -290,6 +290,8 @@ class DownloadsPanel(InlineDialog):
 
     def refresh_pending(self):
         n = pending_downloads.count()
+        if self.window_ref.batch_queue or self.window_ref._batch_workers:      # ya se ven en la cola de arriba
+            n = 0
         self.pending_box.setVisible(n > 0)
         if n:
             offline = self.window_ref.is_offline()

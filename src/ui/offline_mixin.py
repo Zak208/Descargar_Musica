@@ -9,7 +9,7 @@
 from PySide6.QtCore import Qt, QTimer, QObject, QEvent
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QWidget as QWidget_
 
-from services import library_search, local_mixes, network_service, pending_downloads, library_db
+from services import library_search, local_mixes, network_service, pending_downloads, library_db, youtube_gate
 from services.library_search import fold
 from ui.animations import expand_widget, shake
 from ui.icons import icon
@@ -149,6 +149,7 @@ class OfflineMixin:
             self.notify("Conexión recuperada")
             QTimer.singleShot(400, self.refresh_recommendations)
             QTimer.singleShot(1200, self.resume_pending_downloads)
+            QTimer.singleShot(15000, self.prepare_deno)
             if getattr(self, "_ffmpeg_missing", False):          # el primer arranque fue sin internet: se vuelve a intentar
                 QTimer.singleShot(2000, self.check_ffmpeg_and_update)
         else:
@@ -273,5 +274,6 @@ class OfflineMixin:
         self._reload_pending_keys()
         if not remaining:
             return
-        self.notify(f"Retomando {len(remaining)} descarga{'s' if len(remaining) != 1 else ''} pendiente{'s' if len(remaining) != 1 else ''}…")
+        if not youtube_gate.blocked():
+            self.notify(f"Retomando {len(remaining)} descarga{'s' if len(remaining) != 1 else ''} pendiente{'s' if len(remaining) != 1 else ''}…")
         self.start_batch_download(remaining, from_pending=True)

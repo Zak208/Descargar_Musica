@@ -1,4 +1,4 @@
-"""Descargas pendientes: lo que no se pudo bajar por falta de internet (o porque pediste «descargar» sin conexión)
+"""Descargas pendientes: lo que no se pudo bajar por falta de internet o porque YouTube frenó la conexión
 queda guardado y se reanuda solo cuando vuelve la conexión, incluso si cierras la aplicación."""
 import logging
 
@@ -8,7 +8,8 @@ PENDING_FILE = APP_DATA_DIR / "descargas_pendientes.json"
 MAX_PENDING = 500
 logger = logging.getLogger(__name__)
 
-_KEEP = ("id", "title", "uploader", "album", "url", "thumbnail", "duration_secs", "duration_str")
+_KEEP = ("id", "title", "uploader", "album", "url", "thumbnail", "duration_secs", "duration_str",
+         "album_bundle", "album_artist", "year")
 
 
 def _key(info: dict) -> str:

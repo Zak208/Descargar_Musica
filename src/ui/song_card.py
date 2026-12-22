@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from config import get_download_dir, get_audio_quality
 from services.youtube_service import DownloadWorker
+from services.network_service import is_youtube_block
 from services.playlist_service import PlaylistService
 from ui.styles import accent
 from ui.icons import icon
@@ -448,6 +449,13 @@ class SongResultCard(QFrame, HoverFader):
 
                 self.parent_window.refresh_sidebar_library()
                 self.parent_window.notify(f"«{self.item_info.get('title', 'Canción')}» descargada")
+            elif is_youtube_block(result.get('error')) and hasattr(self.parent_window, "hold_blocked_song"):
+                if hasattr(self.parent_window, "downloads"):
+                    self.parent_window.downloads.entries.pop(id(self.worker), None)
+                self.parent_window.hold_blocked_song(self.item_info)
+                self.progress_bar.setVisible(False)
+                self.download_btn.setText(" En espera")
+                self.status_detail_label.setText(friendly_error(result.get('error')))
             else:
                 self.download_btn.setEnabled(True)
                 self.download_btn.setText(" Reintentar")
