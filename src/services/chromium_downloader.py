@@ -339,6 +339,7 @@ def download_audio(url: str, output_file: str | Path, format_code: str = "320",
     raw_path = Path(raw_tmp)
 
     try:
+        chromium_session.ensure_browsers_env()
         with chromium_session.acquire_profile_lock(is_cancelled=is_cancelled):
             from playwright.sync_api import sync_playwright
             with sync_playwright() as p:

@@ -88,6 +88,16 @@ def _browsers_root() -> Path:
     return Path.home() / ".cache" / "ms-playwright"
 
 
+def ensure_browsers_env() -> dict:
+    """Asegura PLAYWRIGHT_BROWSERS_PATH en una ruta de usuario escribible (evita .local-browsers dentro de _internal en el .exe)."""
+    root = _browsers_root()
+    root.mkdir(parents=True, exist_ok=True)
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(root)
+    env = os.environ.copy()
+    env["PLAYWRIGHT_BROWSERS_PATH"] = str(root)
+    return env
+
+
 def find_chromium_executable() -> Path | None:
     """Busca el binario de Chromium instalado por Playwright sin arrancar Node.js (instantáneo para la UI)."""
     root = _browsers_root()
@@ -265,6 +275,7 @@ def install_chromium(on_status=None, is_cancelled=lambda: False) -> tuple[bool, 
     if on_status:
         on_status("Descargando Chromium integrado (solo la primera vez)…")
     try:
+        env = ensure_browsers_env()
         from playwright._impl._driver import compute_driver_executable
         driver_exec, driver_cli = compute_driver_executable()
         cmd = [str(driver_exec), str(driver_cli), "install", "chromium"]
@@ -276,6 +287,7 @@ def install_chromium(on_status=None, is_cancelled=lambda: False) -> tuple[bool, 
             text=True,
             encoding="utf-8",
             errors="replace",
+            env=env,
             creationflags=flags,
         )
         last_line = ""
@@ -311,6 +323,7 @@ def install_chromium(on_status=None, is_cancelled=lambda: False) -> tuple[bool, 
 def _launch_options(headless: bool) -> dict:
     opts = {
         "headless": headless,
+        "channel": "chromium",
         "ignore_default_args": ["--enable-automation"],
         "args": [
             "--disable-blink-features=AutomationControlled",
@@ -342,6 +355,7 @@ def refresh_cookies_from_profile() -> str:
     if not _profile_lock.acquire(blocking=False):
         return LOCKED
     try:
+        ensure_browsers_env()
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             context = p.chromium.launch_persistent_context(str(pdir), **_launch_options(headless=True))
@@ -396,6 +410,7 @@ def open_login_and_capture(on_status=None, is_cancelled=lambda: False, timeout_s
     try:
         if on_status:
             on_status("Abriendo Chromium…")
+        ensure_browsers_env()
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             context = p.chromium.launch_persistent_context(str(pdir), **_launch_options(headless=False))

@@ -3,6 +3,9 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.35.1
+- **Chromium integrado en la versión instalada (.exe)**: corregida la ruta donde Playwright busca Chromium en el programa compilado (`PLAYWRIGHT_BROWSERS_PATH`), para que «Abrir Chromium» y la descarga en segundo plano funcionen también desde el instalador.
+
 ## 1.35.0
 **Chromium integrado y descarga en segundo plano como segunda opción**
 - **Chromium integrado (Playwright)** en Ajustes → YouTube: inicia sesión directamente en YouTube dentro de un perfil aislado de la aplicación,
