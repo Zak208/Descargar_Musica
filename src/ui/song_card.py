@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from config import get_download_dir, get_audio_quality
 from services.youtube_service import DownloadWorker
-from services import youtube_gate
+from services import free_music, youtube_gate
 from services.network_service import is_youtube_block
 from services.playlist_service import PlaylistService
 from ui.styles import accent
@@ -202,6 +202,18 @@ class SongResultCard(QFrame, HoverFader):
         # aún no tenía "padre" y Windows abría un instante una ventanita suelta por cada canción descargada.
         self.open_folder_btn.setVisible(bool(self.item_info.get('already_downloaded')))
 
+        # Ocupa el mismo hueco que el de la carpeta: uno es para las descargadas y el otro para las que no lo están
+        self.listen_btn = QPushButton("")
+        self.listen_btn.setObjectName("IconBtn")
+        self.listen_btn.setIcon(icon("watch.svg", ACTION_IDLE))
+        self.listen_btn.setIconSize(QSize(18, 18))
+        self.listen_btn.setToolTip("Escuchar en YouTube (se abre en tu navegador)")
+        self.listen_btn.setCursor(Qt.PointingHandCursor)
+        self.listen_btn.setFocusPolicy(Qt.NoFocus)
+        self.listen_btn.clicked.connect(lambda: self.parent_window.listen_on_youtube(self.item_info))
+        hover_layout.addWidget(self.listen_btn)
+        self.listen_btn.setVisible(not self.item_info.get('already_downloaded') and not free_music.is_free(self.item_info))
+
         layout.addWidget(self.hover_actions)
 
         # 4. Duración
@@ -245,6 +257,7 @@ class SongResultCard(QFrame, HoverFader):
         color = ACTION_HOT if self._hot else ACTION_IDLE
         self.menu_btn.setIcon(icon("more.svg", color))
         self.open_folder_btn.setIcon(icon("folder.svg", color))
+        self.listen_btn.setIcon(icon("watch.svg", color))
         self.update_heart_state()
 
     def enterEvent(self, event):
@@ -450,6 +463,7 @@ class SongResultCard(QFrame, HoverFader):
                 self.download_btn.style().unpolish(self.download_btn)
                 self.download_btn.style().polish(self.download_btn)
                 self.status_detail_label.setText("Guardada en tu música")
+                self.listen_btn.setVisible(False)
                 self.open_folder_btn.setVisible(True)
                 self.progress_bar.setRange(0, 100)
                 flash(self, accent(), 0.22, 700, 8)            # final feliz: un destello suave
@@ -462,7 +476,7 @@ class SongResultCard(QFrame, HoverFader):
                 self.parent_window.hold_blocked_song(self.item_info)
                 self.progress_bar.setVisible(False)
                 self.download_btn.setText(" En espera")
-                self.status_detail_label.setText(f"En cola: YouTube pide esperar. Se prueba sola a las {youtube_gate.resume_time()}.")
+                self.status_detail_label.setText(f"En cola: YouTube pide esperar. Se prueba sola {youtube_gate.resume_when()}.")
             else:
                 self.download_btn.setEnabled(True)
                 self.download_btn.setText(" Reintentar")

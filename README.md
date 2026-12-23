@@ -1,6 +1,6 @@
 # Descargador de Música
 
-**Versión actual: 1.32.0** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
+**Versión actual: 1.33.0** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
 
 Aplicación de escritorio para **Windows** que combina un reproductor con aspecto de Spotify y un descargador de música:
 buscas una canción, un artista o un álbum, escuchas un adelanto y la descargas a tu equipo en MP3, M4A, FLAC o WAV,
@@ -40,6 +40,7 @@ informática. **Tu música descargada y tus listas funcionan también sin intern
   Al llegar al final de los resultados se cargan más automáticamente.
 - **Música libre**: pestaña con canciones gratis y legales de artistas independientes (Internet Archive, licencias Creative Commons
   o dominio público). Se busca por nombre o estilo y no depende de YouTube. La música de discográficas no suele estar.
+- **Escuchar en YouTube**: si una canción no se puede bajar, un botón la abre en tu navegador (sin descargar nada).
 - También acepta enlaces de YouTube (canción o lista) y de Spotify (canción, álbum o lista): de Spotify solo se leen
   los títulos de su página pública y el audio se busca en YouTube; no se usa la API oficial ni ninguna cuenta.
   Puedes **pegar un enlace con Ctrl+V** en cualquier sitio o **soltarlo sobre la ventana**.
@@ -387,6 +388,7 @@ python pruebas/prueba_reproductor.py   # volumen igualado, temporizador, velocid
 python pruebas/prueba_biblioteca.py    # repetidas, etiquetas, listas automáticas, selección múltiple, reordenar
 python pruebas/prueba_descargas.py     # versión correcta, reintentos, carpetas, cola con pausa, espacio, actualización de yt-dlp
 python pruebas/prueba_musica_libre.py  # música libre: licencias, descarga sin YouTube, cola mezclada y pestaña
+python pruebas/prueba_escuchar_youtube.py  # abrir la canción en el navegador y no llamar a YouTube durante la pausa
 python pruebas/prueba_sincronizar.py   # tiempos de la letra (con una sincronización real si hay reconocedor de voz)
 python pruebas/prueba_letras.py        # letras: artista, propias/generadas, estados de las frases
 python pruebas/prueba_filas.py         # filas estilo Spotify, menú, panel «En reproducción», ecualizador

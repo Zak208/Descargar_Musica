@@ -3,6 +3,15 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.33.0
+**Escuchar en YouTube cuando no se puede descargar**
+- **Escuchar en YouTube**: botón en las canciones sin descargar (búsqueda, menú de la canción y cola en pausa) que la abre en tu
+  navegador y pausa la música de la aplicación. No descarga nada ni usa tu cuenta.
+- Con YouTube en pausa, pegar un enlace o buscar ya no lo llama: las listas de Spotify se enseñan con sus propios datos.
+- Tras varios bloqueos seguidos la espera crece hasta 24 horas (antes, 4) y se avisa si toca al día siguiente.
+- Los avisos dicen que YouTube no deja descargar, no que ha limitado tu conexión: en el navegador se sigue oyendo.
+- Prueba nueva: `prueba_escuchar_youtube.py`.
+
 ## 1.32.0
 **Música libre: canciones gratis y legales sin YouTube**
 - **Música libre**, pestaña nueva en la búsqueda: canciones gratis y legales de artistas independientes (Internet Archive, licencias

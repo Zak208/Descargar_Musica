@@ -72,6 +72,16 @@ def is_youtube_url(text: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in YOUTUBE_HOSTS) and "/" in text.split("://", 1)[-1]
 
 
+def youtube_page(info: dict) -> str:
+    """Página de YouTube donde escuchar una canción: su vídeo si se conoce o, si no, la búsqueda. No llama a YouTube."""
+    from urllib.parse import quote_plus
+    url = str(info.get("url") or "").strip()
+    if is_youtube_url(url):
+        return url if "://" in url else "https://" + url
+    words = " ".join(t for t in (info.get("uploader"), info.get("title")) if t)
+    return "https://www.youtube.com/results?search_query=" + quote_plus(words)
+
+
 def is_playlist_url(text: str) -> bool:
     """Verifica si el texto es un enlace a una lista de reproducción."""
     text = text.strip().lower()
@@ -189,6 +199,9 @@ class SearchWorker(QThread):
                         for t in col["tracks"][:30]:
                             if self.is_cancelled:
                                 break
+                            if youtube_gate.blocked():
+                                results.append(self._from_spotify(t, in_list=True))
+                                continue
                             search_q = f"ytsearch1:{t['search_query']}"
                             with _yt().YoutubeDL(ydl_opts) as ydl_s:
                                 try:
@@ -202,11 +215,15 @@ class SearchWorker(QThread):
                                             item["thumbnail"] = t["thumbnail"]
                                         item["is_playlist_item"] = True
                                         results.append(item)
-                                except Exception:
-                                    pass
+                                except Exception as e:
+                                    if is_youtube_block(e):         # no se insiste con las demás
+                                        youtube_gate.note_block()
+                                        results.append(self._from_spotify(t, in_list=True))
                 else:
                     sp_track = get_spotify_track_info(self.query)
-                    if sp_track:
+                    if sp_track and youtube_gate.blocked():
+                        results.append(self._from_spotify(sp_track))
+                    elif sp_track:
                         search_q = f"ytsearch1:{sp_track['search_query']}"
                         with _yt().YoutubeDL(ydl_opts) as ydl_s:
                             sub_info = ydl_s.extract_info(search_q, download=False)
@@ -219,6 +236,7 @@ class SearchWorker(QThread):
                                     item["thumbnail"] = sp_track["thumbnail"]
                                 results.append(item)
             elif is_youtube_url(self.query):
+                youtube_gate.check()
                 if is_playlist_url(self.query):
                     ydl_opts["playlistend"] = 40
                 with _yt().YoutubeDL(ydl_opts) as ydl:
@@ -234,6 +252,7 @@ class SearchWorker(QThread):
                             results.append(self._parse_video_info(info))
             else:
                 # Búsqueda de hasta 10 canciones
+                youtube_gate.check()
                 search_query = f"ytsearch10:{self.query}"
                 with _yt().YoutubeDL(ydl_opts) as ydl:
                     info = ydl.extract_info(search_query, download=False)
@@ -245,9 +264,19 @@ class SearchWorker(QThread):
             if not self.is_cancelled:
                 self.results_ready.emit(results)
         except Exception as e:
+            if is_youtube_block(e):
+                youtube_gate.note_block()
             logger.error(f"Error en búsqueda: {e}")
             if not self.is_cancelled:
                 self.error_occurred.emit(f"No se pudieron encontrar resultados: {str(e)}")
+
+    @staticmethod
+    def _from_spotify(track: dict, in_list: bool = False) -> dict:
+        """Con YouTube en pausa la canción se enseña solo con los datos de Spotify; se buscará al descargarla."""
+        item = {"id": track["search_query"], "title": track["title"], "uploader": track["artist"],
+                "url": f"ytsearch1:{track['search_query']}", "thumbnail": track.get("thumbnail") or "",
+                "duration_secs": 0, "duration_str": ""}
+        return dict(item, is_playlist_item=True) if in_list else item
 
     def _parse_video_info(self, info: dict) -> dict:
         video_id = info.get('id', '')

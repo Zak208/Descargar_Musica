@@ -8,8 +8,8 @@ def friendly_error(raw) -> str:
     from services import youtube_gate
     from services.network_service import is_youtube_block
     if is_youtube_block(text):      # no es la canción: YouTube está frenando esta conexión
-        when = f" No hace falta insistir: se podrá probar a las {youtube_gate.resume_time()}." if youtube_gate.blocked() else ""
-        return "YouTube ha limitado tu conexión por ahora." + (when or " Espera un rato antes de reintentar.")
+        when = f" No hace falta insistir: se podrá probar {youtube_gate.resume_when()}." if youtube_gate.blocked() else ""
+        return "YouTube no deja descargar por ahora." + (when or " Espera un rato antes de reintentar.")
     if "archivo libre ocupado" in text:
         return "El archivo de música libre no responde ahora. Prueba dentro de un rato."
     if "cookies database" in text or "dpapi" in text or "cookie" in text and "copy" in text:

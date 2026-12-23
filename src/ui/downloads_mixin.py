@@ -1,13 +1,14 @@
 """Descargas: listas y álbumes en paralelo, descargas sueltas, información de la barra superior y 'álbum como lista'."""
 import logging
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 
 from config import get_download_dir, get_audio_quality, get_parallel_downloads
 from services import free_music, pending_downloads, quality as quality_service, storage_service, youtube_gate
 from services.network_service import is_network_error, is_youtube_block
 from services.playlist_service import PlaylistService
-from services.youtube_service import DownloadWorker
+from services.youtube_service import DownloadWorker, youtube_page
 from ui.common import _ACTIVE_THREADS
 from ui.covers import PlaylistCoverFromUrl
 from ui.dialogs import ask_confirm
@@ -211,15 +212,15 @@ class DownloadsMixin:
         self.batch_paused = self.batch_blocked = True
         self.queue_download([i for i in self.batch_queue if not free_music.is_free(i)])
         if announce:
-            self.notify("YouTube ha limitado tu conexión. No tienes que hacer nada: "
-                        f"se volverá a probar sola a las {youtube_gate.resume_time()}.")
+            self.notify("YouTube no deja descargar ahora. No tienes que hacer nada: "
+                        f"se volverá a probar sola {youtube_gate.resume_when()}.")
         self._show_hold()
         self._youtube_timer.start(self._youtube_wait_ms())
         self._refresh_queue_controls()
 
     def _show_hold(self):
         self.batch_banner_label.setText(
-            f"En pausa: YouTube ha limitado tu conexión · se vuelve a probar a las {youtube_gate.resume_time()}")
+            f"En pausa: YouTube no deja descargar ahora · se vuelve a probar {youtube_gate.resume_when()}")
 
     @staticmethod
     def _youtube_wait_ms() -> int:
@@ -309,6 +310,15 @@ class DownloadsMixin:
         self.on_downloads_changed()
 
     # ------------------------------------------------ canciones sueltas
+    def listen_on_youtube(self, info: dict):
+        """Abre la canción en YouTube con el navegador del usuario (no se descarga nada) y calla la música de aquí."""
+        if not QDesktopServices.openUrl(QUrl(youtube_page(info))):
+            self.notify("No se pudo abrir tu navegador.")
+            return
+        if self.is_playing_now():
+            self.player.pause()
+        self.notify(f"Abriendo «{info.get('title', 'canción')}» en tu navegador…")
+
     def _settle_pending(self, result: dict, info: dict):
         """Si se descargó, deja de estar pendiente; si falló por falta de internet, queda pendiente."""
         if result.get("success"):

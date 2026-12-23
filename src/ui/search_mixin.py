@@ -248,7 +248,8 @@ class SearchMixin:
         self.status_label.setText("" if total else "No hemos encontrado nada. Prueba con otras palabras o pega un enlace.")
 
         if total and f in ("all", "tracks") and youtube_gate.blocked():
-            self.status_label.setText("YouTube no deja descargar ahora. En «Música libre» hay canciones gratis que sí se pueden bajar.")
+            self.status_label.setText("YouTube no deja descargar ahora. Puedes escuchar las canciones en tu navegador con el botón de la pantallita, "
+                                      "o bajar canciones gratis en «Música libre».")
 
         if f == "all":
             if res["artists"]:

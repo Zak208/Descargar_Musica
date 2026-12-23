@@ -59,11 +59,12 @@ check("una que ya estaba bajando no borra la pausa", gate.blocked())
 gate._state = None
 check("la pausa sigue al cerrar y abrir", 1780 < gate.remaining() <= 1800 and gate.on_trial())
 waits = []
-for _ in range(4):
+for _ in range(6):
     gate.allow_trial()
     gate.note_block()
     waits.append(round(gate.remaining() / 3600))
-check("cada bloqueo seguido alarga la espera, hasta 4 horas", waits == [1, 2, 4, 4])
+check("cada bloqueo seguido alarga la espera, hasta un día", waits == [1, 2, 4, 12, 24, 24])
+check("si toca mañana, lo dice", gate.resume_when().startswith("mañana a las "))
 gate.allow_trial()
 gate.note_ok()
 check("al bajar una bien se olvida todo", not gate.blocked() and not gate.on_trial())

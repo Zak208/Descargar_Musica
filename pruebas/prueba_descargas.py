@@ -187,8 +187,8 @@ youtube_gate.allow_trial()
 
 # ---- mensajes
 from ui.friendly import friendly_error
-check("mensaje: el bloqueo no culpa a la canción", "limitado tu conexión" in friendly_error(BOT))
-check("mensaje: el límite por hora no dice que la canción no existe", "limitado tu conexión" in friendly_error(RATE))
+check("mensaje: el bloqueo no culpa a la canción", "YouTube no deja descargar" in friendly_error(BOT))
+check("mensaje: el límite por hora no dice que la canción no existe", "YouTube no deja descargar" in friendly_error(RATE))
 check("mensaje: la restricción de edad se distingue", "restricción de edad" in friendly_error("Sign in to confirm your age"))
 check("mensaje: formato no disponible", "no ofrece ahora el audio" in friendly_error("Requested format is not available."))
 check("mensaje: rechazo 403", "ha rechazado" in friendly_error("unable to download video data: HTTP Error 403: Forbidden"))

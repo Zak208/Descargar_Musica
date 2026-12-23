@@ -15,7 +15,7 @@ from config import APP_DATA_DIR, atomic_write_json, read_json
 logger = logging.getLogger(__name__)
 
 STATE_FILE = APP_DATA_DIR / "youtube_pausa.json"
-WAITS_S = (30 * 60, 60 * 60, 2 * 3600, 4 * 3600)      # espera tras el primer bloqueo, el segundo seguido...
+WAITS_S = (30 * 60, 3600, 2 * 3600, 4 * 3600, 12 * 3600, 24 * 3600)      # espera tras el primer bloqueo, el segundo seguido...
 GAP_S = 6.0                                           # hueco normal entre canciones
 SLOW_GAP_S = 15.0                                     # hueco cuando ya van muchas en la última hora
 SLOW_AFTER = 50
@@ -69,9 +69,11 @@ def on_trial() -> bool:
         return _load()["strikes"] > 0
 
 
-def resume_time() -> str:
-    """Hora a la que se volverá a probar («20:15»)."""
-    return time.strftime("%H:%M", time.localtime(time.time() + remaining() + 59))
+def resume_when() -> str:
+    """Cuándo se volverá a probar («a las 20:15» o «mañana a las 9:30»)."""
+    then = time.localtime(time.time() + remaining() + 59)
+    day = "" if then.tm_yday == time.localtime().tm_yday else "mañana "
+    return f"{day}a las {then.tm_hour}:{then.tm_min:02d}"
 
 
 def note_block() -> None:

@@ -7,7 +7,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMenu, QFileDialog
 
 from config import HISTORY_FILE, read_json, get_download_dir
-from services import library_db, local_mixes
+from services import free_music, library_db, local_mixes
 from services.library_service import LibraryScanWorker, LibraryWatcher
 from services.recommendation_service import AlbumResolver, ArtistResolver
 from services.playlist_service import PlaylistService
@@ -462,6 +462,8 @@ class ListsMixin:
 
         if not local:
             add(menu, "Descargar", "download.svg", lambda: self.quick_download(dict(info)))
+            if not free_music.is_free(info):
+                add(menu, "Escuchar en YouTube", "watch.svg", lambda: self.listen_on_youtube(info))
 
         # Ir al artista / al álbum
         menu.addSeparator()

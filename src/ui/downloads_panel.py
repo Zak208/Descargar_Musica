@@ -1,11 +1,11 @@
 """Descargas en curso: seguimiento de todas las canciones que se están bajando y panel para verlas."""
 from PySide6.QtCore import Qt, QObject, Signal, QTimer, QPoint
 from PySide6.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QWidget, QFrame
+    QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QWidget, QFrame, QMenu
 )
 
 from config import load_settings
-from services import pending_downloads, youtube_gate
+from services import free_music, pending_downloads, youtube_gate
 from ui.animations import flash
 from ui.downloadfx import SmoothProgress, StepDots, step_for
 from ui.friendly import friendly_error
@@ -244,6 +244,12 @@ class DownloadsPanel(InlineDialog):
         self.queue_account.setVisible(False)
         q_btns.addWidget(self.queue_account)
         q_btns.addStretch()
+        self.queue_listen = QPushButton("Escuchar en YouTube")
+        self.queue_listen.setToolTip("Se abre en tu navegador, sin descargar nada")
+        self.queue_listen.setCursor(Qt.PointingHandCursor)
+        self.queue_listen.clicked.connect(self._queue_listen)
+        self.queue_listen.setVisible(False)
+        ql.addWidget(self.queue_listen, alignment=Qt.AlignLeft)
         root.addWidget(self.queue_box)
         self.queue_box.setVisible(False)
 
@@ -270,7 +276,7 @@ class DownloadsPanel(InlineDialog):
         p_btns.addWidget(self.pending_cancel)
         p_btns.addStretch()
         root.addWidget(self.pending_box)
-        for btn in (self.btn_clear, self.btn_retry, self.queue_toggle, self.queue_cancel, self.queue_account,
+        for btn in (self.btn_clear, self.btn_retry, self.queue_toggle, self.queue_cancel, self.queue_account, self.queue_listen,
                     self.pending_now, self.pending_cancel):
             btn.setStyleSheet(SMALL_BTN)
 
@@ -308,12 +314,29 @@ class DownloadsPanel(InlineDialog):
             names = ", ".join(f"«{i.get('title', 'canción')}»" for i in w.batch_queue) if n <= 2 else f"{n} canciones"
             text = f"{names} en cola" if n else "Terminando las últimas"
             if w.batch_blocked:
-                text += f" · en pausa por YouTube. No tienes que hacer nada: se prueba sola a las {youtube_gate.resume_time()}."
+                text += f" · en pausa por YouTube. No tienes que hacer nada: se prueba sola {youtube_gate.resume_when()}."
             elif w.batch_paused:
                 text += " · en pausa"
             self.queue_lbl.setText(text)
             self.queue_account.setVisible(w.batch_blocked and not load_settings().get("cookies_browser"))
+            self.queue_listen.setVisible(w.batch_blocked and bool(self._waiting_songs()))
             self.queue_toggle.setText("Probar ya" if w.batch_blocked else "Reanudar" if w.batch_paused else "Pausar")
+
+    def _waiting_songs(self) -> list:
+        return [i for i in self.window_ref.batch_queue if not free_music.is_free(i)]
+
+    def _queue_listen(self):
+        """Con una sola canción se abre directamente; con varias, se elige."""
+        songs = self._waiting_songs()
+        if len(songs) == 1:
+            self.window_ref.listen_on_youtube(songs[0])
+            return
+        menu = QMenu(self)
+        for info in songs[:20]:
+            name = " - ".join(t for t in (info.get("uploader"), info.get("title")) if t)
+            act = menu.addAction(name.replace("&", "&&"))
+            act.triggered.connect(lambda _=False, i=info: self.window_ref.listen_on_youtube(i))
+        menu.exec(self.queue_listen.mapToGlobal(self.queue_listen.rect().bottomLeft()))
 
     def _open_account(self):
         self.reject()
