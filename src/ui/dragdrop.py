@@ -1,12 +1,10 @@
 """Arrastrar y soltar: canciones sobre una lista de la barra lateral, y enlaces o archivos de audio sobre la ventana."""
 import json
-import os
-import shutil
 
 from PySide6.QtCore import Qt, QMimeData, QByteArray, QPoint
 from PySide6.QtGui import QDrag, QPixmap
 
-from services.library_service import AUDIO_EXTS
+from services.import_service import collect_audio
 from services.spotify_service import is_spotify_url
 from services.youtube_service import is_youtube_url
 
@@ -76,15 +74,10 @@ def read_dropped_tracks(mime) -> list:
 def _dropped_links_and_files(mime) -> tuple:
     """(enlace de YouTube/Spotify o None, [archivos de audio])"""
     link = None
-    files = []
+    paths = []
     for url in mime.urls() if mime.hasUrls() else []:
         if url.isLocalFile():
-            path = url.toLocalFile()
-            if os.path.isfile(path) and path.lower().endswith(AUDIO_EXTS):
-                files.append(path)
-            elif os.path.isdir(path):
-                for root, _dirs, names in os.walk(path):
-                    files.extend(os.path.join(root, n) for n in names if n.lower().endswith(AUDIO_EXTS))
+            paths.append(url.toLocalFile())
         else:
             text = url.toString()
             if is_youtube_url(text) or is_spotify_url(text):
@@ -93,7 +86,7 @@ def _dropped_links_and_files(mime) -> tuple:
         text = mime.text().strip()
         if text and len(text) < 400 and (is_youtube_url(text) or is_spotify_url(text)):
             link = text
-    return link, files[:300]
+    return link, collect_audio(paths)
 
 
 def can_accept_window_drop(mime) -> bool:
@@ -114,29 +107,3 @@ def handle_window_drop(window, mime) -> bool:
         window.import_audio_files(files)
         return True
     return False
-
-
-def unique_target(folder: str, name: str) -> str:
-    stem, ext = os.path.splitext(name)
-    target = os.path.join(folder, name)
-    n = 2
-    while os.path.exists(target):
-        target = os.path.join(folder, f"{stem} ({n}){ext}")
-        n += 1
-    return target
-
-
-def copy_into(folder: str, files: list) -> list:
-    """Copia los archivos a la carpeta de música (sin pisar los que ya existen). Devuelve las rutas nuevas."""
-    os.makedirs(folder, exist_ok=True)
-    copied = []
-    for src in files:
-        try:
-            if os.path.normcase(os.path.dirname(os.path.abspath(src))) == os.path.normcase(os.path.abspath(folder)):
-                continue            # ya está en tu música
-            dst = unique_target(folder, os.path.basename(src))
-            shutil.copy2(src, dst)
-            copied.append(dst)
-        except OSError:
-            continue
-    return copied

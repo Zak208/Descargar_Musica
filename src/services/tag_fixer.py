@@ -92,9 +92,10 @@ def suggestion_for(item: dict):
     }
     current = {"title": item.get("title", ""), "artist": item.get("uploader", ""), "album": item.get("album", "")}
     if fold(proposed["title"]) == fold(current["title"]) and fold(proposed["artist"]) == fold(current["artist"]) \
-            and fold(proposed["album"]) == fold(current["album"]):
+            and fold(proposed["album"]) == fold(current["album"]) and not (item.get("no_cover") and proposed["cover"]):
         return None
-    return {"path": item["local_path"], "current": current, "proposed": proposed, "score": round(score, 2)}
+    return {"path": item["local_path"], "current": current, "proposed": proposed, "score": round(score, 2),
+            "artist_known": bool(primary_artist(artist)), "no_cover": bool(item.get("no_cover"))}
 
 
 class TagSuggestWorker(QThread):

@@ -341,5 +341,5 @@ def real_songs(folder):
 
 if "--reales" in sys.argv:
     rest = sys.argv[sys.argv.index("--reales") + 1:]
-    real_songs(rest[0] if rest else r"C:\Users\juego\Music\Canciones_YouTube")
+    real_songs(rest[0] if rest else os.path.join(os.path.expanduser("~"), "Music", "Canciones_YouTube"))
 print("FIN", flush=True)

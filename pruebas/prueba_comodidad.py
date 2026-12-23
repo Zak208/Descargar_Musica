@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QPushButton
 app = QApplication([])
 from services import recycle
 from services.playlist_service import PlaylistService
+from services import import_service
 from ui import dragdrop
 
 
@@ -133,9 +134,9 @@ m4 = QMimeData()
 m4.setUrls([QUrl.fromLocalFile(items[0]["local_path"])])
 check("soltar en la ventana: un archivo de audio se acepta", dragdrop.can_accept_window_drop(m4))
 dest = tempfile.mkdtemp()
-copied = dragdrop.copy_into(dest, [items[0]["local_path"], items[0]["local_path"]])
-check("importar: se copia sin pisar", len(copied) == 2 and copied[0] != copied[1] and all(os.path.isfile(c) for c in copied))
-check("importar: no copia lo que ya está en la carpeta", dragdrop.copy_into(dest, copied) == [])
+copied = import_service.copy_into(dest, [items[0]["local_path"], items[0]["local_path"]])
+check("importar: la misma canción dos veces no se duplica", len(copied) == 1 and os.path.isfile(copied[0]))
+check("importar: no copia lo que ya está en la carpeta", import_service.copy_into(dest, copied) == [])
 # soltar una canción sobre una lista de la barra lateral
 w.on_track_dropped("playlist", pid, dict(items[4]))
 check("soltar sobre una lista: se añade", PlaylistService.track_index(pid, items[4]["id"]) >= 0)

@@ -3,6 +3,17 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.34.0
+**Importa la música que ya tienes**
+- **Importar**, botón nuevo en «Tu biblioteca» (y en el menú de «Mis descargas»): añade canciones sueltas o una carpeta entera, por ejemplo
+  de un disco o de una compra. Se copian en segundo plano, sin tocar los originales, y quedan listas para las listas y el modo DJ.
+- Importar dos veces la misma canción ya no la duplica, y lo importado sale entre lo añadido hoy.
+- Al terminar se ofrece buscar en iTunes el artista, el álbum o la portada que falten. Se revisa antes de guardar, y las propuestas sin
+  artista conocido no vienen marcadas.
+- La tarjeta «Crea tu primera lista» ya no corta su texto.
+- Las pruebas ya no llevan rutas de un equipo concreto.
+- Prueba nueva: `prueba_importar.py`.
+
 ## 1.33.0
 **Escuchar en YouTube cuando no se puede descargar**
 - **Escuchar en YouTube**: botón en las canciones sin descargar (búsqueda, menú de la canción y cola en pausa) que la abre en tu

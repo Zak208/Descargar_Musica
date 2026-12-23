@@ -17,7 +17,7 @@ from services import beatgrid, envelope, key_detect, tempo
 from services.mix_types import BeatGrid
 
 SR = beatgrid.SAMPLE_RATE
-MUSIC = r"C:\Users\juego\Music\Canciones_YouTube"
+MUSIC = os.path.join(os.path.expanduser("~"), "Music", "Canciones_YouTube")
 
 
 def check(label, cond):

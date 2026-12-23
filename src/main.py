@@ -130,7 +130,7 @@ def selftest() -> int:
                      "ui.continue_card", "ui.focusring", "ui.tooltips", "services.envelope", "services.app_updater", "services.word_timing", "ui.single_instance",
                      "services.tempo", "ui.panel_grip", "ui.dj_mixin", "ui.dj_page", "services.dj_service",
                      "services.track_analysis", "services.dj_planner", "services.audio_features", "services.key_detect",
-                     "services.camelot", "services.mix_types", "services.mix_points", "services.mix_planner", "services.mix_study", "services.song_map",
+                     "services.camelot", "services.import_service", "services.mix_types", "services.mix_points", "services.mix_planner", "services.mix_study", "services.song_map",
                      "services.beatgrid", "ui.dj_deckwave",
                      "services.dj_dsp", "services.pcm_loader", "services.deck_gain", "services.audio_engine", "services.dj_engine",
                      "services.dj_cuts", "services.youtube_gate", "services.deno_service", "services.youtube_account", "services.free_music", "services.overlap",

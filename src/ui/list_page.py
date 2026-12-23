@@ -915,7 +915,7 @@ class ListPage(QWidget):
         if self.kind == "favorites":
             return "Aún no hay canciones aquí. Pulsa el «+» en cualquier canción para guardarla."
         if self.kind == "downloads":
-            return "Todavía no has descargado música. Busca una canción y pulsa «Descargar»."
+            return "Todavía no hay música. Busca una canción y pulsa «Descargar», o importa la que ya tengas desde «Tu biblioteca»."
         return "Esta lista está vacía. Pulsa «Añadir canciones» para elegir entre tu música descargada."
 
     # ----------------------------------------------------------- acciones
@@ -1077,6 +1077,8 @@ class ListPage(QWidget):
     def _show_more(self):
         menu = QMenu(self)
         if self.kind == "downloads":
+            menu.addAction(icon("music.svg"), "Importar canciones…").triggered.connect(lambda: self.window_ref.pick_music(False))
+            menu.addAction(icon("new_folder.svg"), "Importar una carpeta…").triggered.connect(lambda: self.window_ref.pick_music(True))
             menu.addAction(icon("copy.svg"), "Buscar canciones repetidas").triggered.connect(self._find_duplicates)
             menu.addAction(icon("tag.svg"), "Mejorar los datos (artista, álbum y portada)").triggered.connect(self._fix_tags)
             menu.addAction(icon("folder.svg"), "Abrir la carpeta de música").triggered.connect(self.window_ref.open_music_folder)

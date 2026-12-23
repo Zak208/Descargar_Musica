@@ -1,6 +1,6 @@
 # Descargador de Música
 
-**Versión actual: 1.33.0** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
+**Versión actual: 1.34.0** · [Historial de versiones](docs/CHANGELOG.md) · cada versión subida tiene su etiqueta `vX.Y.Z` en GitHub
 
 Aplicación de escritorio para **Windows** que combina un reproductor con aspecto de Spotify y un descargador de música:
 buscas una canción, un artista o un álbum, escuchas un adelanto y la descargas a tu equipo en MP3, M4A, FLAC o WAV,
@@ -57,6 +57,8 @@ informática. **Tu música descargada y tus listas funcionan también sin intern
 - La letra se guarda **dentro del archivo** (etiquetas ID3/MP4/FLAC) para que viaje con la canción y funcione sin internet.
 
 **Biblioteca al estilo Spotify**
+- **Importar tu música**: botón *Importar* en *Tu biblioteca* (o arrastrar a la ventana) para añadir canciones compradas, de un
+  disco o de otro equipo. Se copian sin tocar los originales ni duplicar, y se ofrece completar artista, álbum y portada.
 - *Canciones que te gustan* (con pestañas *Todas / Descargadas / Sin descargar*), *Mis descargas* y tus propias listas.
 - Filas numeradas: al pasar el ratón el número se convierte en ▶ (un clic sobre él reproduce), un clic marca la fila y
   muestra los tres puntitos (añadir a una lista, quitar, descargar, ir al artista o al álbum…) y un doble clic reproduce.
@@ -383,6 +385,7 @@ ajustes; algunas usan internet y tu carpeta de música y limpian lo que crean):
 python pruebas/prueba_base.py          # datos fuera del programa, copia de seguridad, espacio, sesión, ayuda y recorrido
 python pruebas/prueba_sin_conexion.py  # banner, tarjetas oscurecidas, Inicio local, búsqueda local, descargas pendientes
 python pruebas/prueba_consumo.py       # sesión web compartida, límite de memoria, tareas pesadas, equipo modesto
+python pruebas/prueba_importar.py      # importar música propia: copia segura, sin duplicar, y datos que faltan
 python pruebas/prueba_comodidad.py     # deshacer, papelera, arrastrar y soltar, teclado, pegar enlaces, alto contraste
 python pruebas/prueba_reproductor.py   # volumen igualado, temporizador, velocidad, tramo, fundido, control multimedia
 python pruebas/prueba_biblioteca.py    # repetidas, etiquetas, listas automáticas, selección múltiple, reordenar

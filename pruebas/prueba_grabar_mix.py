@@ -280,7 +280,7 @@ try:
           [t["path"] for t in res7["tracklist"]] == [a, c] and res7["errors"])
 
     # ---- 7. ejecución informativa con canciones reales ------------------------------------------------------------------------
-    folder = r"C:\Users\juego\Music\Canciones_YouTube"
+    folder = os.path.join(os.path.expanduser("~"), "Music", "Canciones_YouTube")
     if os.environ.get("MIX_REAL") and os.path.isdir(folder):
         from services import track_analysis
         files = sorted(glob.glob(os.path.join(folder, "Quevedo - *.mp3")))[:4]

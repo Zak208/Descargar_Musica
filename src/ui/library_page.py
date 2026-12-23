@@ -77,10 +77,10 @@ class NewListCard(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedWidth(CARD_W)
-        self.setMinimumHeight(TILE + 70)
+        self.setFixedHeight(TILE + 70)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 14, 14, 14)
-        lay.setAlignment(Qt.AlignCenter)
+        lay.addStretch()               # con el diseño centrado, los textos de varias líneas salían cortados
         plus = QLabel()
         plus.setPixmap(icon("plus_circle.svg", "#B3B3B3", 64).pixmap(44, 44))
         plus.setAlignment(Qt.AlignCenter)
@@ -91,11 +91,12 @@ class NewListCard(QFrame):
         text.setWordWrap(True)
         text.setStyleSheet("font-weight: 700; background: transparent;")
         lay.addWidget(text)
-        sub = QLabel("Para guardar tus canciones por ambiente, artista o lo que quieras")
+        sub = QLabel("Con las canciones que quieras")
         sub.setObjectName("CoverSub")
         sub.setAlignment(Qt.AlignCenter)
         sub.setWordWrap(True)
         lay.addWidget(sub)
+        lay.addStretch()
 
     def mouseReleaseEvent(self, ev):
         if ev.button() == Qt.LeftButton and self.rect().contains(ev.pos()):
@@ -106,6 +107,7 @@ class NewListCard(QFrame):
 class LibraryPage(QWidget):
     list_selected = Signal(str, str)
     new_list_requested = Signal()
+    import_requested = Signal(object)            # el botón pulsado (el menú sale debajo)
     rename_requested = Signal(str)
     delete_requested = Signal(str)
     cover_requested = Signal(str)
@@ -122,6 +124,13 @@ class LibraryPage(QWidget):
         title.setStyleSheet("font-size: 30px; font-weight: bold;")
         head.addWidget(title)
         head.addStretch()
+        self.btn_import = QPushButton(" Importar")
+        self.btn_import.setIcon(icon("new_folder.svg"))
+        self.btn_import.setIconSize(QSize(16, 16))
+        self.btn_import.setToolTip("Importar música: añade canciones que ya tienes: compradas, de un disco o de otro equipo")
+        self.btn_import.setCursor(Qt.PointingHandCursor)
+        self.btn_import.clicked.connect(lambda: self.import_requested.emit(self.btn_import))
+        head.addWidget(self.btn_import)
         self.btn_new = QPushButton(" Nueva lista")
         self.btn_new.setObjectName("GiantActionBtn")
         self.btn_new.setIcon(icon("plus.svg", "#000000"))

@@ -9,7 +9,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QPixmap, QImage, QIcon, QDesktopServices
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QApplication, QFileDialog, QStackedWidget, QSystemTrayIcon
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton, QApplication, QFileDialog, QMenu, QStackedWidget, QSystemTrayIcon
 )
 from PySide6.QtMultimedia import QMediaPlayer, QMediaDevices
 
@@ -25,7 +25,7 @@ from services.catalog_service import (
 )
 from services.ffmpeg_service import FFmpegService
 from services.dj_service import DJ_EXTS
-from services.library_service import local_id
+from services.library_service import AUDIO_EXTS, local_id
 from services.metadata_service import MetadataService
 from services import transition_votes
 from services.playlist_service import PlaylistService
@@ -79,7 +79,7 @@ from ui.panel_grip import PanelGrip, GRIP_WIDTH, PANEL_DEFAULT, clamp_width
 from ui.sidebar import build_sidebar, SidebarMixin
 from ui.home_page import build_home_page
 from ui.player_bar import build_player_bar
-from services import backup_service, deno_service
+from services import backup_service, deno_service, import_service, storage_service
 from services import http as web
 from ui.metadata_dialog import MetadataDialog
 from ui.queue_dialog import QueueDialog
@@ -357,6 +357,8 @@ class MainWindow(QMainWindow, PlaybackMixin, ListsMixin, HomeMixin, SearchMixin,
         self.page_library.list_selected.connect(self._library_card_clicked)
         self.page_library.unfollow_requested.connect(self.unfollow_from_library)
         self.page_library.new_list_requested.connect(self.create_new_playlist_dialog)
+        self.page_library.import_requested.connect(self.show_import_menu)
+        self._import_worker = None
         self.page_library.rename_requested.connect(self.rename_playlist)
         self.page_library.cover_requested.connect(self.change_playlist_cover)
         self.page_library.delete_requested.connect(self.delete_playlist)
@@ -384,20 +386,70 @@ class MainWindow(QMainWindow, PlaybackMixin, ListsMixin, HomeMixin, SearchMixin,
         if handle_window_drop(self, event.mimeData()):
             event.acceptProposedAction()
 
+    def show_import_menu(self, button):
+        """«Importar»: elegir canciones sueltas o una carpeta entera (un disco, un USB...)."""
+        menu = QMenu(self)
+        menu.addAction(icon("music.svg"), "Elegir canciones…").triggered.connect(lambda: self.pick_music(False))
+        menu.addAction(icon("folder.svg"), "Elegir una carpeta…").triggered.connect(lambda: self.pick_music(True))
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def pick_music(self, folder: bool):
+        if folder:
+            chosen = QFileDialog.getExistingDirectory(self, "Elige la carpeta con tu música")
+            paths = [chosen] if chosen else []
+        else:
+            kinds = " ".join(f"*{ext}" for ext in AUDIO_EXTS)
+            paths, _ = QFileDialog.getOpenFileNames(self, "Elige tus canciones", "", f"Música ({kinds})")
+        if not paths:
+            return
+        files = import_service.collect_audio(paths)
+        if files:
+            self.import_audio_files(files)
+        else:
+            self.notify("Ahí no hay canciones que se puedan importar.")
+
     def import_audio_files(self, files: list):
-        """Archivos de audio soltados sobre la ventana: se ofrecen para añadirlos a tu música (se copian)."""
-        from ui.dragdrop import copy_into
+        """Copia canciones propias a tu música en segundo plano (los originales no se tocan)."""
+        if self._import_worker is not None:
+            self.notify("Ya se está importando música. Espera a que termine.")
+            return
         n = len(files)
         if not ask_confirm(self, "Añadir a tu música",
                            f"¿Quieres añadir {n} {'canciones' if n != 1 else 'canción'} a tu música? Se copiarán a tu carpeta de música.",
                            ok="Añadir"):
             return
-        copied = copy_into(str(get_download_dir()), files)
+        need = 0
+        for path in files:
+            try:
+                need += os.path.getsize(path)
+            except OSError:
+                pass
+        if storage_service.free_disk_bytes(str(get_download_dir())) < need + 250 * 1024 * 1024:
+            self.notify("No hay espacio suficiente en el disco para importar esa música.")
+            return
+        worker = self._import_worker = import_service.ImportWorker(str(get_download_dir()), files)
+        _ACTIVE_THREADS.add(worker)
+        worker.finished.connect(lambda w=worker: _ACTIVE_THREADS.discard(w))
+        worker.done.connect(self._on_music_imported)
+        self.notify(f"Importando {n} {'canciones' if n != 1 else 'canción'}…")
+        worker.start()
+
+    def _on_music_imported(self, copied: list, incomplete: list, failed: list):
+        self._import_worker = None
+        n = len(copied)
+        text = f"{n} {'canciones' if n != 1 else 'canción'} añadida{'s' if n != 1 else ''} a tu música" if n else ""
+        if failed:
+            text += f"{'. ' if text else ''}{len(failed)} no se {'pudieron' if len(failed) != 1 else 'pudo'} copiar"
+        self.notify(text or "Esas canciones ya estaban en tu música.")
         if copied:
-            self.notify(f"{len(copied)} {'canciones' if len(copied) != 1 else 'canción'} añadida{'s' if len(copied) != 1 else ''} a tu música")
             self.rescan_library()
-        else:
-            self.notify("Esas canciones ya estaban en tu música.")
+        if incomplete and not self.is_offline():
+            k = len(incomplete)
+            if ask_confirm(self, "Completar los datos",
+                           f"A {k} {'canciones les' if k != 1 else 'canción le'} falta el artista, el álbum o la portada. "
+                           "¿Los busco en iTunes? Podrás revisarlos antes de guardar nada.", ok="Buscar"):
+                from ui.library_tools import TagFixDialog
+                TagFixDialog(self, incomplete).open()
 
     def keyPressEvent(self, event):
         """Atajos de teclado globales para control multimedia."""

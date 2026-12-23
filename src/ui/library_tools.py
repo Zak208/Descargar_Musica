@@ -125,9 +125,10 @@ class DuplicatesDialog(InlineDialog):
 class TagFixDialog(InlineDialog):
     """Mejorar etiquetas: propone artista, álbum y portada para canciones con datos pobres."""
 
-    def __init__(self, window):
+    def __init__(self, window, items: list | None = None):
         super().__init__(window)
         self.window_ref = window
+        self.items = items      # solo estas (las recién importadas); si no se dicen, toda la biblioteca
         self.rows = []          # [(QCheckBox, sugerencia)]
         self.setMinimumWidth(720)
         root = QVBoxLayout(self)
@@ -162,7 +163,8 @@ class TagFixDialog(InlineDialog):
         self._start()
 
     def _start(self):
-        items = tag_fixer.candidates(self.window_ref.library_items())
+        items = (tag_fixer.candidates(self.window_ref.library_items()) if self.items is None
+                 else self.items[:tag_fixer.MAX_CANDIDATES])
         if self.window_ref.is_offline():
             self.hint.setText("Necesitas conexión a internet para buscar los datos de tus canciones.")
             self.progress.setVisible(False)
@@ -171,7 +173,7 @@ class TagFixDialog(InlineDialog):
             self.hint.setText("Todas tus canciones tienen artista y álbum. ¡No hay nada que mejorar!")
             self.progress.setVisible(False)
             return
-        self.hint.setText(f"Buscando los datos de {len(items)} canciones con artista o álbum por completar…")
+        self.hint.setText(f"Buscando los datos de {len(items)} {'canciones' if len(items) != 1 else 'canción'} con artista, álbum o portada por completar…")
         self.progress.setRange(0, len(items))
         self.worker = tag_fixer.TagSuggestWorker(items, self)
         self.worker.suggestion.connect(self._add)
@@ -187,11 +189,12 @@ class TagFixDialog(InlineDialog):
         lay.setContentsMargins(14, 8, 14, 8)
         lay.setSpacing(2)
         chk = QCheckBox(f"{new['title']} — {new['artist']}" + (f"  ·  {new['album']}" if new["album"] else ""))
-        chk.setChecked(s["score"] >= 0.8)
+        chk.setChecked(s["score"] >= 0.8 and s.get("artist_known", True))   # sin artista puede ser otra canción
         chk.toggled.connect(self._update_button)
         lay.addWidget(chk)
         was = QLabel(f"Antes: {cur['title'] or '—'} — {cur['artist'] or 'sin artista'}"
-                     + (f"  ·  {cur['album']}" if cur["album"] else "  ·  sin álbum"))
+                     + (f"  ·  {cur['album']}" if cur["album"] else "  ·  sin álbum")
+                     + ("  ·  sin portada" if s.get("no_cover") else ""))
         was.setObjectName("SettingsHint")
         was.setContentsMargins(26, 0, 0, 0)
         lay.addWidget(was)
