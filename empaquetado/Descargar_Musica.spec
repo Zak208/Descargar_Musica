@@ -2,6 +2,7 @@
 # Se quitan componentes de Qt que la aplicación no usa (ahorran espacio en disco y memoria).
 
 import os
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 # Este archivo está en «empaquetado/»; el código en «src/». Todas las rutas se calculan desde aquí, así se puede compilar
 # desde cualquier carpeta:  pyinstaller empaquetado/Descargar_Musica.spec   (o simplemente ejecutando lanzador.bat)
@@ -9,7 +10,7 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
 SRC = os.path.join(ROOT, 'src')
 
 # el código (config.py, services, ui) ya va compilado dentro del programa: copiarlo también solo duplicaría el peso
-datas = [(os.path.join(SRC, 'assets'), 'assets')]
+datas = [(os.path.join(SRC, 'assets'), 'assets')] + collect_data_files('playwright')
 # ffmpeg.exe (opcional: si no está, la app lo descarga la primera vez). ffprobe.exe NO se incluye: no hace falta
 # (las conversiones funcionan solo con ffmpeg) y ocupa unos 145 MB.
 FFMPEG = os.path.join(ROOT, 'bin', 'ffmpeg.exe')
@@ -23,7 +24,8 @@ a = Analysis(
     datas=datas,
     hiddenimports=['winrt.windows.media', 'winrt.windows.media.playback', 'winrt.windows.storage.streams',
                    'winrt.windows.foundation', 'winrt.windows.foundation.collections', 'winrt.windows.storage',
-                   'PySide6.QtNetwork', 'yt_dlp_ejs.yt.solver'],
+                   'PySide6.QtNetwork', 'yt_dlp_ejs.yt.solver', 'greenlet',
+                   *collect_submodules('playwright')],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

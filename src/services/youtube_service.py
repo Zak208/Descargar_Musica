@@ -11,7 +11,7 @@ from services.metadata_service import MetadataService
 from services.timefmt import format_duration
 from services.title_clean import has_junk
 from config import HISTORY_FILE, read_json, get_download_dir, get_audio_quality, get_organize_mode
-from services import deno_service, free_music, quality as quality_service, youtube_account, youtube_gate
+from services import chromium_downloader, deno_service, free_music, quality as quality_service, youtube_account, youtube_gate
 from services.network_service import is_network_error, is_youtube_block
 
 logger = logging.getLogger(__name__)
@@ -46,19 +46,18 @@ def _without_client(opts: dict) -> dict:
 
 def yt_access_options(alternate: bool = False) -> dict:
     """Cómo se presenta la aplicación ante YouTube. Por defecto usa los clientes «android» y «web», que hasta ahora funcionan
-    bien; en Ajustes → YouTube se puede dejar que yt-dlp elija solo (si YouTube cambia algo) y conectar tu cuenta con la
-    sesión de tu navegador. `alternate=True` prueba justo lo contrario: se usa al reintentar."""
+    bien; en Ajustes → YouTube se puede dejar que yt-dlp elija solo (si YouTube cambia algo) y conectar tu cuenta con
+    Chromium integrado o la sesión de tu navegador. `alternate=True` prueba justo lo contrario: se usa al reintentar."""
     from config import load_settings
     settings = load_settings()
     auto = settings.get("yt_client", "android_web") == "auto"
     if alternate:
         auto = not auto
     opts = deno_service.ytdlp_options()
-    account = youtube_account.ytdlp_spec(settings.get("cookies_browser", ""))
-    if not auto and account is None:        # con tu cuenta elige yt-dlp: el cliente «android» no admite sesión
+    account_opts = youtube_account.ytdlp_options(settings.get("cookies_browser", ""))
+    if not auto and not account_opts:        # con tu cuenta elige yt-dlp: el cliente «android» no admite sesión
         opts["extractor_args"] = {"youtube": {"player_client": ["android", "web"]}}
-    if account:
-        opts["cookiesfrombrowser"] = account
+    opts.update(account_opts)
     return opts
 
 
@@ -599,57 +598,114 @@ class DownloadWorker(QThread):
 
         if not free:
             youtube_gate.check()            # con la conexión frenada ni siquiera se busca
-        candidates = self._candidates(url, expected)
-        last_error = "No se pudo descargar."
+        engine = "ytdlp" if free else chromium_downloader.get_download_engine()
+        chromium_ok = (not free) and engine in ("auto", "chromium") and chromium_downloader.available()
+        yt_block_error = ""
+        if engine == "chromium" and chromium_ok:
+            candidates = [url]
+        else:
+            try:
+                candidates = self._candidates(url, expected)
+            except Exception as e:
+                if chromium_ok and is_youtube_block(e):
+                    yt_block_error = str(e)
+                    candidates = [url]
+                else:
+                    raise
+        last_error = yt_block_error or "No se pudo descargar."
         fallback = None                     # (ruta, motivo) de la versión «menos mala» si ninguna cumple
         success = False
         warning = ""
         try:
-            for attempt, candidate in enumerate(candidates[:self.MAX_ATTEMPTS], 1):
-                if self.is_cancelled:
-                    raise RuntimeError("Descarga cancelada por el usuario")
-                if not free:
-                    youtube_gate.wait_turn(lambda: self.is_cancelled)
-                if self.is_cancelled:
-                    raise RuntimeError("Descarga cancelada por el usuario")
-                try:
-                    opts = ydl_opts if attempt == 1 else {**ydl_opts, **_without_client(yt_access_options(alternate=attempt % 2 == 0))}
-                    with _yt().YoutubeDL(opts) as ydl:
-                        info = ydl.extract_info(candidate, download=True)
-                        if info and 'entries' in info and info['entries']:
-                            info = info['entries'][0]
-                        downloaded_file = ydl.prepare_filename(info)
+            if not (engine == "chromium" and chromium_ok) and not yt_block_error:
+                for attempt, candidate in enumerate(candidates[:self.MAX_ATTEMPTS], 1):
+                    if self.is_cancelled:
+                        raise RuntimeError("Descarga cancelada por el usuario")
                     if not free:
-                        youtube_gate.note_ok()
-                    produced = os.path.splitext(downloaded_file)[0] + f".{final_ext}"
-                except Exception as e:
-                    last_error = str(e)
-                    if self.is_cancelled or not self._should_retry(e):
+                        youtube_gate.wait_turn(lambda: self.is_cancelled)
+                    if self.is_cancelled:
+                        raise RuntimeError("Descarga cancelada por el usuario")
+                    try:
+                        opts = ydl_opts if attempt == 1 else {**ydl_opts, **_without_client(yt_access_options(alternate=attempt % 2 == 0))}
+                        with _yt().YoutubeDL(opts) as ydl:
+                            info = ydl.extract_info(candidate, download=True)
+                            if info and 'entries' in info and info['entries']:
+                                info = info['entries'][0]
+                            downloaded_file = ydl.prepare_filename(info)
+                        if not free:
+                            youtube_gate.note_ok()
+                        produced = os.path.splitext(downloaded_file)[0] + f".{final_ext}"
+                    except Exception as e:
+                        last_error = str(e)
+                        if self.is_cancelled or is_network_error(e):
+                            raise
+                        if is_youtube_block(e):
+                            if chromium_ok:
+                                yt_block_error = last_error
+                                break                   # no insistir en yt-dlp: pasa directo a Chromium en segundo plano
+                            raise
+                        if not self._should_retry(e):
+                            raise
+                        logger.info(f"Intento {attempt} fallido para {title}: {e}")
+                        continue
+                    ok, reason = verify_download(produced, expected)
+                    if ok:
+                        success = True
+                        break
+                    last_error = reason
+                    logger.info(f"Intento {attempt} para {title}: {reason}")
+                    if os.path.isfile(produced) and "esperaban" in reason and attempt < len(candidates):
+                        # no es la duración esperada, pero es un audio válido: se guarda por si ninguna otra sirve
+                        if fallback and os.path.isfile(fallback[0]):
+                            os.remove(fallback[0])
+                        alt = produced + ".alt"
+                        os.replace(produced, alt)
+                        fallback = (alt, reason)
+                    elif os.path.isfile(produced) and "esperaban" in reason:
+                        # último intento y tampoco coincide: se compara con la guardada y se queda la más parecida
+                        if fallback is None:
+                            fallback = (produced, reason)
+                        else:
+                            os.remove(fallback[0])
+                            fallback = (produced, reason)
+                    elif os.path.isfile(produced):
+                        os.remove(produced)
+
+            # Segunda opción (o principal si se eligió «Siempre Chromium»): descarga en segundo plano con Chromium
+            if not success and fallback is None and not self.is_cancelled and chromium_ok and not is_network_error(last_error):
+                if engine == "auto":
+                    logger.info(f"yt-dlp no pudo descargar «{title}» ({last_error}); probando con Chromium en segundo plano…")
+                else:
+                    youtube_gate.wait_turn(lambda: self.is_cancelled)
+                    if self.is_cancelled:
+                        raise RuntimeError("Descarga cancelada por el usuario")
+                try:
+                    produced = str(chromium_downloader.download_audio(
+                        url=candidates[0],
+                        output_file=final_file,
+                        format_code=format_code,
+                        ffmpeg_path=ffmpeg_path,
+                        expected_duration=expected,
+                        on_progress=self._on_progress,
+                        is_cancelled=lambda: self.is_cancelled,
+                    ))
+                    youtube_gate.note_ok()
+                except Exception as chr_err:
+                    # Si yt-dlp ya había recibido un bloqueo de YouTube y Chromium también falló, conservamos el aviso de bloqueo
+                    last_error = yt_block_error if (yt_block_error and not is_youtube_block(chr_err)) else str(chr_err)
+                    if self.is_cancelled:
                         raise
-                    logger.info(f"Intento {attempt} fallido para {title}: {e}")
-                    continue
-                ok, reason = verify_download(produced, expected)
-                if ok:
-                    success = True
-                    break
-                last_error = reason
-                logger.info(f"Intento {attempt} para {title}: {reason}")
-                if os.path.isfile(produced) and "esperaban" in reason and attempt < len(candidates):
-                    # no es la duración esperada, pero es un audio válido: se guarda por si ninguna otra sirve
-                    if fallback and os.path.isfile(fallback[0]):
-                        os.remove(fallback[0])
-                    alt = produced + ".alt"
-                    os.replace(produced, alt)
-                    fallback = (alt, reason)
-                elif os.path.isfile(produced) and "esperaban" in reason:
-                    # último intento y tampoco coincide: se compara con la guardada y se queda la más parecida
-                    if fallback is None:
+                    logger.info(f"Chromium en segundo plano tampoco pudo descargar «{title}»: {chr_err}")
+                else:
+                    ok, reason = verify_download(produced, expected)
+                    if ok:
+                        success = True
+                    elif os.path.isfile(produced) and "esperaban" in reason:
                         fallback = (produced, reason)
                     else:
-                        os.remove(fallback[0])
-                        fallback = (produced, reason)
-                elif os.path.isfile(produced):
-                    os.remove(produced)
+                        last_error = reason
+                        if os.path.isfile(produced):
+                            os.remove(produced)
             if success:
                 if fallback and os.path.isfile(fallback[0]):
                     os.remove(fallback[0])          # ya hay una buena: la «menos mala» sobra

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 from config import (
     get_download_dir, get_audio_quality, get_organize_mode, load_settings, set_setting
 )
-from services import backup_service, m3u_service, quality, storage_service, youtube_account
+from services import backup_service, chromium_downloader, chromium_session, m3u_service, quality, storage_service, youtube_account, youtube_gate
 from ui.common import _ACTIVE_THREADS
 from ui.dialogs import ask_confirm, show_message
 from ui.styles import THEME_CONFIGS
@@ -111,6 +111,7 @@ class SettingsDialog(InlineDialog):
         self.setWindowTitle("Ajustes")
         self._asking_contrast = False
         self._account_worker = None
+        self._chromium_worker = None
 
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -273,19 +274,20 @@ class SettingsDialog(InlineDialog):
         self.lbl_account_hint = _hint("")
         lay.addWidget(self.lbl_account_hint)
 
-        lay = self._card("Conectar tu cuenta", "Aquí no se escribe la contraseña: inicias sesión en tu navegador y la aplicación usa esa sesión.")
+        lay = self._card("Conectar tu cuenta", "Aquí no se escribe la contraseña: inicias sesión en Chromium integrado o en tu navegador y la aplicación usa esa sesión.")
         self.cookies_combo = NoWheelComboBox()
         saved = load_settings().get("cookies_browser", "")
         for key in youtube_account.BROWSERS:
-            if key == "firefox" or key == saved or youtube_account.installed(key):
-                self.cookies_combo.addItem(youtube_account.name_of(key) + (" (recomendado)" if key == "firefox" else ""), key)
-        first = saved if self.cookies_combo.findData(saved) >= 0 else "firefox"
+            if key in (youtube_account.CHROMIUM_KEY, "firefox") or key == saved or youtube_account.installed(key):
+                suffix = " (recomendado)" if key == youtube_account.CHROMIUM_KEY else ""
+                self.cookies_combo.addItem(youtube_account.name_of(key) + suffix, key)
+        first = saved if self.cookies_combo.findData(saved) >= 0 else youtube_account.CHROMIUM_KEY
         self.cookies_combo.setCurrentIndex(self.cookies_combo.findData(first))
         self.cookies_combo.currentIndexChanged.connect(lambda _i: self._refresh_account())
         lay.addWidget(_row("1. Elige el navegador", self.cookies_combo))
-        self.btn_open_youtube = _button("Abrir YouTube")
+        self.btn_open_youtube = _button("Abrir Chromium")
         self.btn_open_youtube.clicked.connect(self._open_youtube)
-        lay.addWidget(_row("2. Inicia sesión en YouTube", self.btn_open_youtube, "Se abre en ese navegador."))
+        lay.addWidget(_row("2. Inicia sesión en YouTube", self.btn_open_youtube, "Con Chromium integrado la conexión se guarda sola al iniciar sesión."))
         self.btn_connect = _button("Conectar")
         self.btn_connect.setProperty("primary", True)
         self.btn_connect.clicked.connect(self._connect_account)
@@ -301,6 +303,14 @@ class SettingsDialog(InlineDialog):
         lay.addWidget(warn)
 
         lay = self._card()
+        self.yt_engine_combo = NoWheelComboBox()
+        self.yt_engine_combo.addItem("yt-dlp + Chromium si falla (recomendado)", "auto")
+        self.yt_engine_combo.addItem("Siempre Chromium en segundo plano", "chromium")
+        self.yt_engine_combo.addItem("Solo yt-dlp", "ytdlp")
+        self.yt_engine_combo.setCurrentIndex(max(0, self.yt_engine_combo.findData(chromium_downloader.get_download_engine())))
+        self.yt_engine_combo.currentIndexChanged.connect(self._on_yt_engine_changed)
+        lay.addWidget(_row("Motor de descarga", self.yt_engine_combo,
+                           "Si YouTube frena yt-dlp, Chromium intenta descargar la canción en segundo plano."))
         self.yt_client_combo = NoWheelComboBox()
         self.yt_client_combo.addItem("Normal (recomendado)", "android_web")
         self.yt_client_combo.addItem("Automático", "auto")
@@ -489,12 +499,22 @@ class SettingsDialog(InlineDialog):
         saved = load_settings().get("cookies_browser", "")
         on = saved in youtube_account.BROWSERS
         self.lbl_account.setText(f"Conectada con {youtube_account.name_of(saved)}" if on else "Descargas como invitado")
-        self.lbl_account_hint.setText(
-            "Las descargas usan la sesión de YouTube de ese navegador. No la cierres allí." if on else
-            "No hace falta cuenta. Conéctala solo si YouTube te pide iniciar sesión o limita tu conexión.")
+        if saved == youtube_account.CHROMIUM_KEY:
+            hint = "Las descargas usan tu sesión de YouTube guardada en Chromium integrado."
+        elif on:
+            hint = "Las descargas usan la sesión de YouTube de ese navegador. No la cierres allí."
+        else:
+            hint = "No hace falta cuenta. Conéctala si YouTube te pide iniciar sesión o limita tu conexión."
+        self.lbl_account_hint.setText(hint)
         self.btn_disconnect.setVisible(on)
-        missing = not youtube_account.installed(self.cookies_combo.currentData())
-        self.btn_open_youtube.setText("Instalar Firefox" if missing and self.cookies_combo.currentData() == "firefox" else "Abrir YouTube")
+        current = self.cookies_combo.currentData()
+        missing = not youtube_account.installed(current)
+        if current == youtube_account.CHROMIUM_KEY:
+            self.btn_open_youtube.setText("Preparar Chromium" if missing else "Abrir Chromium")
+        elif current == "firefox" and missing:
+            self.btn_open_youtube.setText("Instalar Firefox")
+        else:
+            self.btn_open_youtube.setText("Abrir YouTube")
 
     def _account_result(self, text: str):
         self.lbl_account_result.setText(text)
@@ -502,6 +522,19 @@ class SettingsDialog(InlineDialog):
 
     def _open_youtube(self):
         key = self.cookies_combo.currentData()
+        if key == youtube_account.CHROMIUM_KEY:
+            if self._chromium_worker is not None or self._account_worker is not None:
+                return
+            self.btn_open_youtube.setEnabled(False)
+            self.btn_connect.setEnabled(False)
+            self._account_result("Preparando Chromium integrado…")
+            self._chromium_worker = worker = chromium_session.ChromiumLoginWorker(self)
+            _ACTIVE_THREADS.add(worker)
+            worker.status.connect(self._account_result)
+            worker.done.connect(self._chromium_login_done)
+            worker.finished.connect(lambda: _ACTIVE_THREADS.discard(worker))
+            worker.start()
+            return
         if key == "firefox" and not youtube_account.installed(key):
             QDesktopServices.openUrl(QUrl(youtube_account.FIREFOX_URL))
             self._account_result("Instala Firefox desde la página que se ha abierto, ábrelo una vez y vuelve aquí.")
@@ -510,10 +543,23 @@ class SettingsDialog(InlineDialog):
         else:
             self._account_result(f"No encuentro {youtube_account.name_of(key)}. Ábrelo tú, entra en youtube.com e inicia sesión.")
 
+    def _chromium_login_done(self, state: str, message: str):
+        self._chromium_worker = None
+        self.btn_open_youtube.setEnabled(True)
+        self.btn_connect.setEnabled(True)
+        self._account_result(message or youtube_account.explain(youtube_account.CHROMIUM_KEY, state))
+        if state == youtube_account.OK:
+            self._save_value("cookies_browser", youtube_account.CHROMIUM_KEY)
+            youtube_gate.allow_trial()
+            if self.window_ref.batch_blocked:           # había canciones esperando: se prueban ya, con la cuenta
+                self.window_ref.resume_batch()
+        self._refresh_account()
+
     def _connect_account(self):
-        if self._account_worker is not None:
+        if self._account_worker is not None or self._chromium_worker is not None:
             return
         self.btn_connect.setEnabled(False)
+        self.btn_open_youtube.setEnabled(False)
         self.btn_connect.setText("Comprobando…")
         self._account_result("")
         self._account_worker = worker = youtube_account.SessionCheckWorker(self.cookies_combo.currentData(), self)
@@ -525,18 +571,28 @@ class SettingsDialog(InlineDialog):
     def _account_checked(self, key: str, state: str):
         self._account_worker = None
         self.btn_connect.setEnabled(True)
+        self.btn_open_youtube.setEnabled(True)
         self.btn_connect.setText("Conectar")
         self._account_result(youtube_account.explain(key, state))
         if state == youtube_account.OK:
             self._save_value("cookies_browser", key)
+            youtube_gate.allow_trial()
             if self.window_ref.batch_blocked:           # había canciones esperando: se prueban ya, con la cuenta
                 self.window_ref.resume_batch()
         self._refresh_account()
 
     def _disconnect_account(self):
+        prev = load_settings().get("cookies_browser", "")
         self._save_value("cookies_browser", "")
+        youtube_account.clear_session(prev)
         self._account_result("")
         self._refresh_account()
+
+    def _on_yt_engine_changed(self, _index: int):
+        engine = self.yt_engine_combo.currentData()
+        self._save_value(chromium_downloader.DOWNLOAD_ENGINE_SETTING, engine)
+        if engine in ("auto", "chromium"):
+            youtube_gate.allow_trial()
 
     def _check_updates(self):
         self.lbl_update_status.setText("Buscando…")

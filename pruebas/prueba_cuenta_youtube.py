@@ -87,8 +87,10 @@ sd.show_section("youtube")
 pump(0.3)
 check("cada sección tiene su página y su botón", sd.pages.count() == len(sd.nav_buttons) == len(sdm.SECTIONS))
 check("al principio se descarga como invitado", "invitado" in sd.lbl_account.text() and sd.btn_disconnect.isHidden())
-check("Firefox se ofrece siempre, y primero", sd.cookies_combo.itemData(0) == "firefox")
+check("Chromium integrado se ofrece primero y Firefox también está siempre",
+      sd.cookies_combo.itemData(0) == acc.CHROMIUM_KEY and sd.cookies_combo.findData("firefox") >= 0)
 check("elegir un navegador no conecta nada por sí solo", load_settings().get("cookies_browser", "") == "")
+sd.cookies_combo.setCurrentIndex(sd.cookies_combo.findData("firefox"))
 
 
 def connect():

@@ -12,7 +12,7 @@ def friendly_error(raw) -> str:
         return "YouTube no deja descargar por ahora." + (when or " Espera un rato antes de reintentar.")
     if "archivo libre ocupado" in text:
         return "El archivo de música libre no responde ahora. Prueba dentro de un rato."
-    if "cookies database" in text or "dpapi" in text or "cookie" in text and "copy" in text:
+    if "cookies database" in text or "dpapi" in text or "failed to load cookies" in text or "cookies.txt" in text or ("cookie" in text and "copy" in text):
         return "No se puede leer la sesión de tu navegador. Revisa tu cuenta en Ajustes → YouTube."
     if any(k in text for k in ("getaddrinfo", "urlopen", "connection", "timed out", "timeout",
                                "network", "name or service", "temporary failure", "unreachable",

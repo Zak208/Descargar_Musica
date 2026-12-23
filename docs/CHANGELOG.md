@@ -3,6 +3,17 @@
 Formato: `MAYOR.MENOR.PARCHE`. MAYOR = cambios que rompen datos o uso, MENOR = funciones nuevas, PARCHE = arreglos.
 Cada versión subida a GitHub tiene su etiqueta `vX.Y.Z` (pestaña *Releases/Tags*).
 
+## 1.35.0
+**Chromium integrado y descarga en segundo plano como segunda opción**
+- **Chromium integrado (Playwright)** en Ajustes → YouTube: inicia sesión directamente en YouTube dentro de un perfil aislado de la aplicación,
+  sin depender de Firefox ni cerrar tu navegador. La sesión se guarda automáticamente al terminar y se borra al desconectar.
+- **Descarga en segundo plano con Chromium**: cuando `yt-dlp` falla o YouTube frena la descarga, la aplicación pasa automáticamente a
+  descargar el audio en segundo plano mediante Chromium y lo convierte con FFmpeg al formato elegido (MP3, M4A, FLAC o WAV).
+- **Motor de descarga** configurable en Ajustes → YouTube: «yt-dlp + Chromium si falla (recomendado)», «Siempre Chromium en segundo plano»
+  o «Solo yt-dlp».
+- Al conectar tu cuenta o cambiar al motor Chromium se libera la pausa de YouTube para reintentar las canciones al momento.
+- Pruebas nuevas: `prueba_chromium_youtube.py` y `prueba_chromium_descarga.py`.
+
 ## 1.34.0
 **Importa la música que ya tienes**
 - **Importar**, botón nuevo en «Tu biblioteca» (y en el menú de «Mis descargas»): añade canciones sueltas o una carpeta entera, por ejemplo
